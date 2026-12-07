@@ -1,0 +1,51 @@
+{
+  "name": "duosync-desktop",
+  "version": "2.0.0",
+  "private": true,
+  "description": "DuoSync local browser controller for private solo and duo viewing",
+  "author": "DuoSync",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable --x64 --publish never",
+    "build:mac": "electron-builder --mac zip --publish never"
+  },
+  "dependencies": {
+    "playwright-core": "^1.57.0"
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "io.duosync.desktop",
+    "productName": "DuoSync Desktop",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/playwright-core/**"
+    ],
+    "files": [
+      "*.cjs",
+      "launcher.html",
+      "launcher.css",
+      "launcher.js",
+      "logo.png",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "portable",
+      "artifactName": "DuoSync-Windows-${arch}.${ext}"
+    },
+    "mac": {
+      "target": "zip",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "DuoSync-macOS-${arch}.${ext}",
+      "category": "public.app-category.entertainment",
+      "notarize": false
+    }
+  }
+}

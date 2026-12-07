@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+CODE_CREATEUR.txt
+*.log
+.DS_Store
+DIST/
+desktop/dist/
+ChromeProfile/

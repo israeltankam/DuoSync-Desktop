@@ -1,0 +1,3 @@
+const $=id=>document.getElementById(id);const buttons=[...document.querySelectorAll('button')];
+window.duoLocal.config().then(c=>{$('origin').value=c.origin;});window.duoLocal.status(s=>{$('status').textContent=s;});
+for(const action of ['duo','solo','continue','share','chrome','quit'])$(action).addEventListener('click',async()=>{buttons.forEach(b=>b.disabled=true);try{const r=await window.duoLocal.action({action,origin:$('origin').value.trim(),url:$('url').value.trim()});if(!r.ok)$('status').textContent=r.error;}catch(e){$('status').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}});

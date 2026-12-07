@@ -1,0 +1,69 @@
+name: DuoSync Desktop - Compiler et publier
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+            platform: win
+            name: DuoSync-Windows-x64.exe
+          - runner: macos-15
+            arch: arm64
+            platform: mac
+            name: DuoSync-macOS-arm64.zip
+          - runner: macos-15-intel
+            arch: x64
+            platform: mac
+            name: DuoSync-macOS-x64.zip
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run check
+      - run: npm install --prefix desktop --no-audit --no-fund
+      - name: Build Windows
+        if: matrix.platform == 'win'
+        working-directory: desktop
+        run: npx electron-builder --win portable --x64 --publish never
+      - name: Build macOS
+        if: matrix.platform == 'mac'
+        working-directory: desktop
+        run: npx electron-builder --mac zip --${{ matrix.arch }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: desktop/dist/${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 7
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+      - name: Publish files and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=v$(node -p "require('./desktop/package.json').version")
+          cd release-files
+          sha256sum DuoSync-* > SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" DuoSync-* SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" DuoSync-* SHA256SUMS.txt --target "${GITHUB_SHA}" --title "DuoSync Desktop $TAG" --notes "Applications locales Windows et macOS. Versions gratuites non notarisees. Verifiez les sommes SHA-256."
+          fi
