@@ -1,0 +1,48 @@
+DUOSYNC — CORRECTIF AUDIO ET LECTEURS EXTERNES
+7 décembre 2026 | serveur web 2.1.1 / révision 2026-12-07-av1 | Desktop 2.1.2
+
+1. CORRECTIF CLOUDFLARE UNIQUEMENT
+Décompresser les fichiers à la racine du dossier de déploiement DuoSync 2.1.1.
+Ne pas remplacer votre wrangler.jsonc, CODE_CREATEUR.txt, .dev.vars ou public/downloads.json.
+Lancer TESTER.bat puis INSTALLER.bat option 2. VERIFIER_DEPLOIEMENT.bat doit afficher
+la révision web 2026-12-07-av1. Fermer et rouvrir l'application sur les deux ordinateurs.
+L'application Desktop 2.1.1 reste compatible. Aucun téléchargement de binaire requis.
+Dans le panneau vocal, activer les micros. Choisir ×2 ou ×4 sur « Amplification de mon micro »,
+augmenter progressivement si nécessaire. Pour la voix reçue, essayer 125 % à 150 %.
+Le coupe-bruit DuoSync est facultatif et désactivé par défaut ; le traitement natif reste actif.
+Un casque réduit l'écho. Ne pas modifier TURN : le diagnostic initial confirme WebRTC connecté.
+Le panneau vidéo affiche le nombre de confirmations et non de simples connexions Desktop.
+Les anciens contrôleurs ne fournissent pas encore de mesures détaillées pendant la préparation.
+Les liens Cloudflare pointent désormais sur la dernière release publique complète de GitHub,
+à condition que votre public/downloads.json contienne déjà le dépôt correct. Ne pas le remplacer.
+
+2. CORRECTIF CUMULATIF DESKTOP 2.1.2 (CONTIENT AUSSI LE CORRECTIF WEB)
+Appliquer le ZIP cumulatif à la racine du dépôt local GitHub DuoSync-Desktop et, pour les fichiers web,
+au dossier Cloudflare s'il est distinct. Lancer TESTER.bat, commit puis push.
+Conserver le workflow de compilation totale corrigé précédemment (Mac Intel pour les 2 architectures).
+Déployer le web via INSTALLER.bat option 2 si ce n'est pas déjà fait.
+Lancer un NOUVEAU Run workflow sur main, pas Re-run d'une ancienne exécution.
+Vérifier la publication de v2.1.2 et des trois fichiers dans Releases.
+Les liens depuis votre site habituel basculent sur la dernière version publique sans autre déploiement.
+Remplacer les applications sur Windows et Mac ; conserver leurs profils de données utilisateur.
+Aucun code créateur, nouvelle salle ou nouvelle connexion vidéo ne devrait être nécessaire.
+
+Le contrôleur natif tente un préchargement actif borné (jusqu'à 3 s par défaut) uniquement si
+le lecteur reste sans tampon. Il réaligne puis confirme la préparation seulement lorsque la vidéo
+est réellement prête, en pause et à la position commune. Une courte lecture locale peut donc être
+visible pendant la préparation. Si le lecteur refuse play(), il affiche un blocage sans prétendre
+que la vidéo est prête. Pas de contournement DRM, pas de capture des flux, pas d'exécution de code
+arbitraire téléchargé depuis Cloudflare. Les délais et la tolérance sont désormais transmis comme
+paramètres bornés depuis le serveur (NATIVE_CONFIG dans src/worker.js, appliqués à la reconnexion).
+Les évolutions du code natif continueront à nécessiter une compilation, mais non les changements
+web, vocaux ou les réglages ci-dessus. La synchronisation YouTube et les salles sont conservées.
+
+VALIDATION LOCALE
+Les tests Node et de syntaxe ont été exécutés trois fois ; les tests ciblent gain, états natifs,
+préparation et ACK des deux lecteurs, rejet de messages obsolètes, et paramètres bornés.
+Test Chromium réel avec deux vidéos WebM synthétiques : chargement déclenché seulement par play(),
+préparation puis pause et alignement à environ 0,10 s de la position 0, lecture/pause ensuite.
+Test Web Audio OfflineAudioContext réel sur signal synthétique : amplification ×4 mesurée.
+Les tests ne valident pas la lecture Crunchyroll réelle, les binaires Electron Castlabs, ni l'appel
+entre vos deux appareils. Les nouveaux diagnostics sont nécessaires si un lecteur ne s'ouvre pas,
+si une licence n'est pas fournie ou si le navigateur refuse une commande.

@@ -24,6 +24,7 @@ export function cleanSource(body) {
 }
 const parseBody = async req => { try { return await req.json(); } catch { return {}; } };
 const peerPattern = /^[a-z0-9_-]{12,64}$/i;
+const NATIVE_CONFIG=Object.freeze({warmupDelayMs:1200,warmupMaxMs:3000,seekTolerance:.35,stallGraceMs:2000});
 const CHAT_LIMIT = 50;
 const CHAT_MAX_LENGTH = 800;
 const CHAT_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -42,7 +43,7 @@ export default {
     if (url.pathname.startsWith('/api/') && request.method !== 'GET' && origin && origin !== url.origin) {
       return json({ error: 'Origine non autorisée.' }, 403);
     }
-    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '2.1.1' });
+    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '2.1.1', webRevision:'2026-12-07-av1' });
     if (url.pathname === '/api/create' && request.method === 'POST') {
       const body = await parseBody(request);
       if (!env.CREATOR_PIN) return json({ error: 'CREATOR_PIN absent. Lancez INSTALLER.bat.' }, 503);
@@ -164,6 +165,17 @@ export class Room {
     }
     return unique;
   }
+  nativeReaders(source,nonce=null) {
+    if(source?.type!=='external')return [];
+    return [...this.watcherSockets(source)].map(([peerId,ws])=>{
+      const a=ws.deserializeAttachment(),r=a.nativeStatus;
+      if(!r||Date.now()-r.at>5500)return {peerId,legacy:true,phase:a.readyFor===nonce&&nonce?'ready':'searching'};
+      return {peerId,legacy:false,phase:r.phase,readyState:r.readyState,ahead:r.ahead,at:r.at};
+    });
+  }
+  publishNativeStatus(d){if(d?.source?.type==='external')this.broadcast({t:'desktop-status',readers:this.nativeReaders(d.source,d.playback.nonce)});}
+  // Data-only configuration, interpreted by compatible native clients; no remotely executable code.
+  desktopConfig(ws){this.send(ws,{t:'desktop-config',...NATIVE_CONFIG});}
   nowPosition(data) {
     const p = data.playback;
     return Math.max(0, p.position + (p.playing ? Math.max(0, (Date.now() - p.startedAt) / 1000) : 0));
@@ -174,19 +186,19 @@ export class Room {
     const watchers = this.watcherSockets(d.source);
     if (watchers.size !== 2) return false;
     const nonce = random(8);
-    d.playback = { ...d.playback, pending: true, playing: false, revision: d.playback.revision + 1, nonce };
+    d.playback = { ...d.playback, pending: true, playing: false, revision: d.playback.revision + 1, nonce, readyCount:0, stopReason:null };
     await this.ctx.storage.put('room', d);
     // Changing a video or loading a streaming site's full page can take longer than resuming a buffered stream.
     if (this.ctx.storage.setAlarm) await this.ctx.storage.setAlarm(Date.now() + 45000);
     this.broadcast({ t: 'command', action: 'prepare', position: d.playback.position, nonce, revision: d.playback.revision });
-    this.broadcast({t:'prepare-progress',ready:0,total:2});
     this.broadcast({ t: 'state', source: d.source, playback: d.playback, serverNow: Date.now() });
+    this.broadcast({t:'prepare-progress',ready:0,total:2});this.publishNativeStatus(d);
     return true;
   }
   async stopPlayback(reason = 'pause') {
     const d = await this.ctx.storage.get('room');
     if (!d || (!d.playback.playing && !d.playback.pending && !d.playback.autostart)) return;
-    d.playback = { ...d.playback, position: this.nowPosition(d), playing: false, pending: false, autostart: false, startedAt: 0, revision: d.playback.revision + 1 };
+    d.playback = { ...d.playback, position: this.nowPosition(d), playing: false, pending: false, autostart: false, startedAt: 0, revision: d.playback.revision + 1, stopReason:reason, readyCount:0 };
     await this.ctx.storage.put('room', d);
     if (this.ctx.storage.deleteAlarm) await this.ctx.storage.deleteAlarm();
     this.broadcast({ t: 'command', action: 'pause', position: d.playback.position, reason, revision: d.playback.revision });
@@ -225,6 +237,7 @@ export class Room {
       ws.serializeAttachment({ authed: true, peerId: msg.peerId, kind: msg.kind, watchActive:msg.kind==='app'?msg.watchActive!==false:true, name: String(msg.name || 'Invité').slice(0, 30), voiceReady: false, report: null, readyFor: null, speaking: false, voiceRelay: false });
       this.send(ws, { t: 'welcome', source: d.source, playback: d.playback, peers: this.members(), chat: msg.kind === 'app' ? await this.chatHistory() : [], serverNow: Date.now() });
       this.roster();
+      if(msg.kind==='desktop')this.desktopConfig(ws);
       await this.prepareIfPossible();
       return;
     }
@@ -254,7 +267,7 @@ export class Room {
       }
       return;
     }
-    if (msg.t === 'ping') { this.send(ws, { t: 'pong', sent: msg.sent, serverNow: Date.now(), peers: this.members() }); return; }
+    if (msg.t === 'ping') { this.send(ws, { t: 'pong', sent: msg.sent, serverNow: Date.now(), peers: this.members() }); if(a.kind==='app'){const current=await this.ctx.storage.get('room');if(current?.source?.type==='external')this.send(ws,{t:'desktop-status',readers:this.nativeReaders(current.source,current.playback.nonce)});} return; }
     if (msg.t === 'voice-ready' && a.kind === 'app') {
       const ready = msg.ready === true;
       ws.serializeAttachment({ ...a, voiceReady: ready, ...(ready ? {} : {voiceRelay:false,speaking:false}) });
@@ -342,10 +355,21 @@ export class Room {
       this.send(ws,{t:'state',source:d.source,playback:d.playback,serverNow:Date.now()});
       return;
     }
+    if(msg.t==='native-status'&&a.kind==='desktop'&&d.source?.type==='external'){
+      if(this.watcherSockets(d.source).get(a.peerId)!==ws)return;
+      if(d.playback.pending&&msg.nonce!==d.playback.nonce)return;
+      const phases=['searching','loading','metadata','warmup','seeking','ready','playing','paused','blocked','key','error','no_frame'];
+      if(!phases.includes(msg.phase))return;
+      const state=Number.isInteger(msg.readyState)&&msg.readyState>=0&&msg.readyState<=4?msg.readyState:null;
+      const ahead=Math.max(0,Math.min(120,Number(msg.ahead)||0));
+      ws.serializeAttachment({...a,nativeStatus:{phase:msg.phase,readyState:state,ahead,at:Date.now()}});
+      this.publishNativeStatus(d);return;
+    }
     if(['source','intent','ready','report'].includes(msg.t)&&(a.watchActive===false||this.sockets().some(other=>{const b=other.deserializeAttachment();return b.kind==='app'&&b.peerId===a.peerId&&b.watchActive===false;})))return;
     if (msg.t === 'source' && ['app', 'desktop'].includes(a.kind)) {
       const source = cleanSource(msg.source);
       if (!source) { this.send(ws, { t: 'source-ack',requestId:msg.requestId||null,accepted:false,error:'Lien vidéo non compatible.' }); return; }
+      for(const watcher of this.sockets()){const attachment=watcher.deserializeAttachment();if(attachment.kind==='desktop')watcher.serializeAttachment({...attachment,nativeStatus:null});}
       d.source = source;
       d.playback = { position: 0, playing: false, pending: false, autostart: !(source.type === 'iframe' && source.format === 'manual'), startedAt: 0, revision: d.playback.revision + 1 };
       await this.ctx.storage.put('room', d);
@@ -377,15 +401,16 @@ export class Room {
       const needed = this.watcherSockets(d.source);
       if (needed.get(a.peerId) !== ws) return;
       ws.serializeAttachment({ ...a, readyFor: msg.nonce });
-      this.broadcast({t:'prepare-progress',ready:[...needed.values()].filter(s=>s.deserializeAttachment()?.readyFor===msg.nonce).length,total:2});
-      if (needed.size === 2 && [...needed.values()].every(s => s.deserializeAttachment()?.readyFor === msg.nonce)) {
+      d.playback.readyCount=[...needed.values()].filter(s=>s.deserializeAttachment()?.readyFor===msg.nonce).length;
+      this.broadcast({t:'prepare-progress',ready:d.playback.readyCount,total:2});this.publishNativeStatus(d);
+      if (needed.size === 2 && d.playback.readyCount===2) {
         const startAt = Date.now() + 550; // short, scheduled start after both confirm readiness
         d.playback = { ...d.playback, pending: false, playing: true, autostart: false, startedAt: startAt };
         await this.ctx.storage.put('room', d);
         if (this.ctx.storage.deleteAlarm) await this.ctx.storage.deleteAlarm();
         this.broadcast({ t: 'command', action: 'playAt', position: d.playback.position, startAt, revision: d.playback.revision });
         this.broadcast({ t: 'state', source: d.source, playback: d.playback, serverNow: Date.now() });
-      }
+      }else await this.ctx.storage.put('room',d);
       return;
     }
     if (msg.t === 'report') {
@@ -395,10 +420,10 @@ export class Room {
       const r = { position: msg.position, bufferedAhead: Math.max(0, Math.min(120, Number(msg.bufferedAhead) || 0)),
         stalled: !!msg.stalled, ready: !!msg.ready, at: Date.now() };
       ws.serializeAttachment({ ...a, report: r });
-      if (d.playback.playing && Date.now() > d.playback.startedAt + 700 && (r.stalled || (!r.ready && r.bufferedAhead < 0.5))) {
+      if (d.playback.playing && Date.now() > d.playback.startedAt + (d.source?.type==='external'?NATIVE_CONFIG.stallGraceMs:700) && (r.stalled || (!r.ready && r.bufferedAhead < 0.5))) {
         await this.stopPlayback('buffering'); return;
       }
-      if (d.playback.playing && Date.now() > d.playback.startedAt + 1300) {
+      if (d.playback.playing && Date.now() > d.playback.startedAt + (d.source?.type==='external'?NATIVE_CONFIG.stallGraceMs+500:1300)) {
         const expected = this.nowPosition(d);
         if (Math.abs(r.position - expected) > 0.65) {
           this.send(ws, { t: 'command', action: 'correct', position: expected, revision: d.playback.revision });
@@ -411,7 +436,7 @@ export class Room {
     const d = await this.ctx.storage.get('room');
     if (d?.playback.pending) {
       await this.stopPlayback('préparation expirée');
-      this.broadcast({t:'notice',message:'Préparation annulée après 45 secondes : un lecteur n’est pas prêt. Vérifiez le lecteur et les autorisations de lecture.'});
+      this.publishNativeStatus(d);this.broadcast({t:'notice',message:`Préparation annulée après 45 secondes : ${d.playback.readyCount||0}/2 lecteurs prêts. Vérifiez le lecteur et les autorisations de lecture.`});
     }
   }
   async webSocketClose(ws) {

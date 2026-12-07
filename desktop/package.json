@@ -1,6 +1,6 @@
 {
   "name": "duosync-desktop",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "private": true,
   "description": "DuoSync integrated solo and duo media browser",
   "author": "DuoSync",
@@ -42,7 +42,7 @@
       "category": "public.app-category.entertainment",
       "notarize": false,
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "DuoSync utilise votre microphone pour les appels de votre salle priv\u00e9e."
+        "NSMicrophoneUsageDescription": "DuoSync utilise votre microphone pour les appels de votre salle privée."
       },
       "entitlements": "entitlements.mac.plist",
       "entitlementsInherit": "entitlements.mac.plist"

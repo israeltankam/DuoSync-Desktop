@@ -14,7 +14,7 @@ function createSpeechDetector(){
       if(envelope<background*1.7) background=.974*background+.026*Math.max(.0002,envelope);
       else if(now>voiceUntil+2200)background=.993*background+.007*envelope;
       background=Math.max(.0004,Math.min(.15,background));
-      const threshold=Math.max(.005,background*2.5);
+      const threshold=Math.max(.002,background*2.5);
       const activity=envelope>threshold;
       hits=activity?Math.min(4,hits+1):0;
       if(hits>=2||envelope>threshold*1.9)voiceUntil=now+1050;
@@ -25,6 +25,8 @@ function createSpeechDetector(){
   };
 }
 
+function voiceGain(value){const n=Number(value);return Number.isFinite(n)&&n>0?Math.min(8,Math.max(1,n)):2;}
+function speechGate(enabled,speaking){return enabled&&!speaking?.55:1;}
 /* DuoSync client: no build step. Cloudflare serves this file verbatim. */
 const $ = id => document.getElementById(id);
 const show = (id, yes) => $(id).classList.toggle('hidden', !yes);
@@ -166,6 +168,8 @@ function handleMessage(msg){
     case 'voice-ack':d.voiceAck=!!msg.ready;updateVoiceStatus();if(d.voiceAck&&d.micReady&&voicePeerSummary().other?.voiceRelay&&!d.relayActive)startRelay(false).catch(markVoiceFailure);else maybeCall();break;
     case 'voice-reset':if(msg.from!==peerId){d.voiceError='';stopRelay(false);closeRtc();d.voiceAttemptSince=Date.now();d.relayLastAttempt=msg.relay?0:Date.now();if(msg.relay&&d.micReady&&d.voiceAck)startRelay().catch(markVoiceFailure);else setTimeout(maybeCall,300);}break;
     case 'state':applyState(msg);break;
+    case 'prepare-progress':d.prepareProgress={ready:msg.ready,total:msg.total};renderPreparation();break;
+    case 'desktop-status':d.nativeStatus=Array.isArray(msg.readers)?msg.readers:[];renderPreparation();break;
     case 'command':onCommand(msg).catch(e=>notice('Commande vidéo impossible : '+e.message));break;
     case 'notice':notice(msg.message);break;
     case 'error':notice(msg.message||'Erreur de connexion.');break;
@@ -295,18 +299,31 @@ function renderPeers(){
 function applyState(msg){
   const prevSource=d.source?`${d.source.type}:${d.source.url}:${d.source.format||''}`:'';
   d.source=msg.source||null;d.playback=msg.playback||d.playback;
+  if(msg.nativeStatus)d.nativeStatus=msg.nativeStatus;
+  if(!d.playback.pending)d.prepareProgress=null;else if(d.playback.nonce!==d.prepareNonce){d.prepareProgress={ready:0,total:2};d.prepareNonce=d.playback.nonce;}
+  if(d.playback.pending&&Number.isFinite(d.playback.readyCount))d.prepareProgress={ready:d.playback.readyCount,total:2};
   const current=d.source?`${d.source.type}:${d.source.url}:${d.source.format||''}`:'';
+  if(prevSource!==current)d.nativeStatus=[];
   if(!d.desktopSolo&&prevSource!==current)d.sourceLoadPromise=loadSource(d.source).catch(e=>notice('Lecture non prise en charge : '+e.message,9500));
   $('sourceTitle').textContent=d.source ? (d.source.title||new URL(d.source.url).hostname) : 'Choisissez votre premier épisode';
   $('sourceInfo').textContent=d.source ? ({external:d.source.format==='embed'?'Lecteur intégré assisté':'DuoSync Desktop',iframe:'Lecteur intégré (iframe)',direct:'Lecteur DuoSync',youtube:'YouTube intégré',vimeo:'Vimeo intégré'}[d.source.type]) : 'Aucune vidéo sélectionnée';
   if(d.source && $('sourceUrl').value!==d.source.url)$('sourceUrl').value=d.source.url;
   $('syncBadge').textContent=d.playback.pending?'⌛ Préparation':d.playback.playing?'● Lecture commune':'⏸ Pause commune';
-  $('btnPlay').textContent=d.playback.playing?'❚❚':'▶';
+  $('btnPlay').textContent=d.playback.playing||d.playback.pending?'❚❚':'▶';
   show('waitingMask', !!d.playback.pending && !['iframe'].includes(d.source?.type) && d.source?.format!=='embed');
   if(d.source?.type==='iframe' && (d.source.format==='manual'||d.frameManual))$('syncBadge').textContent='Lecture manuelle · non synchronisée';
   if (!d.playback.playing) show('enablePlayback',false);
-  $('waitingTitle').textContent='On prépare les deux lecteurs…';
+  $('waitingTitle').textContent='On prépare les deux lecteurs…';renderPreparation();
   if(d.desktopSolo){$('syncBadge').textContent='Mode solo · salle toujours connectée';show('waitingMask',false);}
+}
+function renderPreparation(){
+  if(d.desktopSolo)return;
+  if(d.playback.pending){const p=d.prepareProgress||{ready:0,total:2};$('syncBadge').textContent=`⌛ Préparation · ${p.ready}/${p.total} prêts`;$('waitingTitle').textContent=`Préparation · ${p.ready}/${p.total} lecteurs prêts`;}
+  const el=$('nativeStatus');if(!el)return;
+  if(d.source?.type!=='external'){el.textContent='';return;}
+  const descriptions={searching:'Recherche du lecteur',loading:'Chargement du lecteur',metadata:'Attente des données vidéo',warmup:'Préchargement en cours',seeking:'Alignement de la position',ready:'Prêt',playing:'Lecture',paused:'Pause',blocked:'Lecture refusée : démarrez dans le lecteur',key:'Attente d’une licence DRM',error:'Erreur du lecteur',no_frame:'Aucune vidéo contrôlable détectée'};
+  const list=d.nativeStatus||[];el.textContent=list.length?list.map((r,i)=>`${r.peerId===peerId?'Vous':'Partenaire'} : ${r.legacy?'contrôleur ancien · état détaillé indisponible':(descriptions[r.phase]||'En attente')}${r.readyState==null?'':` (état ${r.readyState}/4, tampon ${Math.round((r.ahead||0)*10)/10}s)`}`).join(' · '):'En attente des diagnostics des lecteurs Desktop.';
+  if(!d.playback.pending&&d.playback.stopReason==='préparation expirée')el.textContent+=' · Préparation expirée. Lancez une fois la vidéo dans le lecteur officiel si elle ne charge pas.';
 }
 function identifySource(url,format='auto'){
   const u=new URL(url);if(u.protocol!=='https:')throw Error('Une URL HTTPS est nécessaire.');
@@ -579,7 +596,15 @@ document.addEventListener?.('keydown',e=>{
 $('volume').addEventListener('input',()=>{d.normalVolume=Number($('volume').value)/100;$('volumeLabel').textContent=Math.round(d.normalVolume*100)+'%';applyDucking();});
 $('duckOn').addEventListener('change',()=>{d.duckEnabled=$('duckOn').checked;applyDucking();});
 $('duckVolume').addEventListener('input',()=>{d.duckLevel=Number($('duckVolume').value)/100;$('duckValue').textContent=$('duckVolume').value+'%';applyDucking();});
-$('voiceVolume').addEventListener('input',()=>{$('remoteAudio').volume=Number($('voiceVolume').value)/100;if(d.relayGain)d.relayGain.gain.value=Number($('voiceVolume').value)/100;$('voiceValue').textContent=$('voiceVolume').value+'%';});
+function voiceReceiveLevel(){const n=Number($('voiceVolume').value);return Number.isFinite(n)?Math.min(2,Math.max(0,n/100)):1;}
+function updateVoiceGain(){const gain=voiceGain($('micGain').value);try{localStorage.setItem('duosync-mic-gain',String(gain));}catch{}$('micGainValue').textContent='×'+gain.toFixed(1);if(d.micGainNode&&d.audioContext)d.micGainNode.gain.setTargetAtTime(gain,d.audioContext.currentTime,.05);}
+$('micGain').addEventListener('input',updateVoiceGain);
+try{const saved=localStorage.getItem('duosync-mic-gain');if(saved!==null){$('micGain').value=String(voiceGain(saved));updateVoiceGain();}}catch{}
+$('voiceVolume').addEventListener('input',()=>{const v=voiceReceiveLevel();try{localStorage.setItem('duosync-voice-volume',String(v*100));}catch{}$('remoteAudio').volume=Math.min(1,v);if(d.remoteGain){d.remoteGain.gain.value=v;$('remoteAudio').muted=true;}if(d.relayGain)d.relayGain.gain.value=v;$('voiceValue').textContent=$('voiceVolume').value+'%';});
+try{const saved=localStorage.getItem('duosync-voice-volume');if(saved!==null&&Number.isFinite(Number(saved))){$('voiceVolume').value=String(Math.max(0,Math.min(200,Number(saved))));$('voiceValue').textContent=$('voiceVolume').value+'%';$('remoteAudio').volume=Math.min(1,voiceReceiveLevel());}}catch{}
+function disconnectRemoteGain(){try{d.remoteInput?.disconnect();d.remoteGain?.disconnect();d.remoteLimiter?.disconnect();}catch{}d.remoteInput=d.remoteGain=d.remoteLimiter=null;$('remoteAudio').muted=false;}
+function setupRemoteGain(stream){disconnectRemoteGain();const ctx=d.audioContext;if(!ctx?.destination)return;try{d.remoteInput=ctx.createMediaStreamSource(stream);d.remoteGain=ctx.createGain();d.remoteLimiter=ctx.createDynamicsCompressor();d.remoteLimiter.threshold.value=-6;d.remoteLimiter.knee.value=0;d.remoteLimiter.ratio.value=20;d.remoteLimiter.attack.value=.003;d.remoteLimiter.release.value=.15;d.remoteGain.gain.value=voiceReceiveLevel();d.remoteInput.connect(d.remoteGain);d.remoteGain.connect(d.remoteLimiter);d.remoteLimiter.connect(ctx.destination);$('remoteAudio').muted=true;}catch{disconnectRemoteGain();}}
+
 function applyDucking(){
   const active=d.duckEnabled&&(d.speaking||d.otherSpeaking.size>0);
   const volume=duckingVolume(d.normalVolume,d.duckLevel,d.duckEnabled, d.speaking||d.otherSpeaking.size>0);
@@ -590,7 +615,7 @@ function applyDucking(){
   send({t:'duck-settings',level:Math.round(d.duckLevel*100),normal:Math.round(d.normalVolume*100),enabled:d.duckEnabled});
 }
 $('copyDiagnostics').addEventListener('click',()=>{
-  const safe={version:'2.1.1',time:new Date().toISOString(),serverConnected:d.connected,roomCode:roomCode(d.roomId),rosterAgeMs:d.lastRosterAt?Date.now()-d.lastRosterAt:null,participants:d.peers.map(p=>({app:p.app,desktop:p.desktop,micReady:p.voiceReady})),sourceType:d.source?.type||null,playing:d.playback.playing,pending:d.playback.pending,mode:d.playerMode,videoReady:ready(),bufferedSeconds:Math.round(bufferedAhead()*10)/10,rtcState:d.rtc?.connectionState||'none',rtcAudio:d.rtcAudioStats||null,iceState:d.rtc?.iceConnectionState||'none',microphoneEnabled:d.micReady,serverAcknowledgesMicrophone:d.voiceAck,voiceStatus:$('voiceStatus').textContent,voicePhase:d.voicePhase,iceMode:d.iceLabel,voiceError:d.voiceError||null,remoteAudioPaused:$('remoteAudio').paused,audioContextState:d.audioContext?.state||null,micTrackState:d.micStream?.getAudioTracks()?.[0]?.readyState||null,micTrackMuted:d.micStream?.getAudioTracks()?.[0]?.muted??null,micLevel:d.micLevel??null,relayDropped:d.relayDropped||0,lastRelayPacketAgeMs:d.lastRelayReceived?Date.now()-d.lastRelayReceived:null,relayActive:d.relayActive,relaySent:d.relaySent,relayReceived:d.relayReceived,voiceSignal:{...d.voiceSignal},voiceLastEvent:d.voiceLastEvent,voiceEventHistory:d.voiceLog};
+  const safe={version:'2.1.1',webRevision:'2026-12-07-av1',nativeReaders:d.source?.type==='external'?(d.nativeStatus||[]).map(({peerId,...r})=>({...r,local:peerId===localStorage.getItem('duosync-peer-id')})):null,prepareProgress:d.prepareProgress||null,micGain:voiceGain($('micGain').value),micPeak:d.micPeak??null,time:new Date().toISOString(),serverConnected:d.connected,roomCode:roomCode(d.roomId),rosterAgeMs:d.lastRosterAt?Date.now()-d.lastRosterAt:null,participants:d.peers.map(p=>({app:p.app,desktop:p.desktop,micReady:p.voiceReady})),sourceType:d.source?.type||null,playing:d.playback.playing,pending:d.playback.pending,mode:d.playerMode,videoReady:d.source?.type==='external'?null:ready(),bufferedSeconds:d.source?.type==='external'?null:Math.round(bufferedAhead()*10)/10,rtcState:d.rtc?.connectionState||'none',rtcAudio:d.rtcAudioStats||null,iceState:d.rtc?.iceConnectionState||'none',microphoneEnabled:d.micReady,serverAcknowledgesMicrophone:d.voiceAck,voiceStatus:$('voiceStatus').textContent,voicePhase:d.voicePhase,iceMode:d.iceLabel,voiceError:d.voiceError||null,remoteAudioPaused:$('remoteAudio').paused,audioContextState:d.audioContext?.state||null,micTrackState:d.micStream?.getAudioTracks()?.[0]?.readyState||null,micTrackMuted:d.micStream?.getAudioTracks()?.[0]?.muted??null,micLevel:d.micLevel??null,relayDropped:d.relayDropped||0,lastRelayPacketAgeMs:d.lastRelayReceived?Date.now()-d.lastRelayReceived:null,relayActive:d.relayActive,relaySent:d.relaySent,relayReceived:d.relayReceived,voiceSignal:{...d.voiceSignal},voiceLastEvent:d.voiceLastEvent,voiceEventHistory:d.voiceLog};
   copy(JSON.stringify(safe,null,2),'Diagnostic sans identifiants copié.');
 });
 $('copyInvite').addEventListener('click',()=>copy(`${location.origin}/#${new URLSearchParams({room:d.roomId,key:d.secret})}`,'Invitation copiée.'));
@@ -649,7 +674,7 @@ async function makeRtc(otherId){
   pc.onicegatheringstatechange=()=>{if(d.rtc===pc)voiceTrace('Collecte ICE : '+pc.iceGatheringState);};
   pc.ontrack=e=>{
     voiceTrace('Piste audio distante reçue');
-    const remote=$('remoteAudio');remote.srcObject=e.streams?.[0] || new MediaStream([e.track]);
+    const remote=$('remoteAudio');remote.srcObject=e.streams?.[0] || new MediaStream([e.track]);setupRemoteGain(remote.srcObject);
     remote.play().then(()=>{show('enableAudio',false);updateVoiceStatus();}).catch(()=>{
       show('enableAudio',true);d.voiceError='Audio reçu, mais lecture bloquée : cliquez « Activer le son reçu »';updateVoiceStatus();
     });
@@ -692,7 +717,7 @@ async function handleSignal({from,signal}){
     else d.queuedIce.push(signal.candidate);
   }
 }
-function closeRtc(){if(d.rtc){d.rtc.onconnectionstatechange=null;d.rtc.ontrack=null;d.rtc.onicecandidate=null;d.rtc.close();d.rtc=null;}$('remoteAudio').srcObject=null;d.rtcAudioStats=null;d.voiceConnected=false;d.remoteId=null;d.voicePhase='idle';d.voiceSince=0;d.queuedIce=[];updateVoiceStatus();}
+function closeRtc(){disconnectRemoteGain();if(d.rtc){d.rtc.onconnectionstatechange=null;d.rtc.ontrack=null;d.rtc.onicecandidate=null;d.rtc.close();d.rtc=null;}$('remoteAudio').srcObject=null;d.rtcAudioStats=null;d.voiceConnected=false;d.remoteId=null;d.voicePhase='idle';d.voiceSince=0;d.queuedIce=[];updateVoiceStatus();}
 $('enableAudio').addEventListener('click',async()=>{
   try {await $('remoteAudio').play();show('enableAudio',false);d.voiceError='';updateVoiceStatus();}
   catch(e){markVoiceFailure('Sortie audio bloquée : '+e.message);}
@@ -720,7 +745,7 @@ function stopRelay(notify=true){
   if(notify)send({t:'voice-relay',enabled:false});
   try{d.relayNode?.disconnect();d.relayNode?.port?.close();}catch{}
   try{d.relayMute?.disconnect();d.relaySource?.disconnect();}catch{}
-  try{d.relayGain?.disconnect();}catch{}
+  try{d.relayGain?.disconnect();d.relayLimiter?.disconnect();}catch{}d.relayLimiter=null;
   d.relayNode=null;d.relayMute=null;d.relayGain=null;d.relaySource=null;d.relayPlayAt=0;
   d.relayActive=false;d.voiceConnected=false;updateVoiceStatus();
 }
@@ -742,8 +767,8 @@ async function startRelay(notify=true){
   const src=d.audioContext.createMediaStreamSource(d.voiceStream||d.micStream);d.relaySource=src;
   src.connect(d.relayNode);d.relayNode.connect(d.relayMute);d.relayMute.connect(d.audioContext.destination);
   d.relayGain=d.audioContext.createGain();
-  d.relayGain.gain.value=Number($('voiceVolume').value)/100;
-  d.relayGain.connect(d.audioContext.destination);
+  d.relayGain.gain.value=voiceReceiveLevel();
+  const limiter=d.audioContext.createDynamicsCompressor();limiter.threshold.value=-6;limiter.knee.value=0;limiter.ratio.value=20;limiter.attack.value=.003;limiter.release.value=.15;d.relayGain.connect(limiter);limiter.connect(d.audioContext.destination);d.relayLimiter=limiter;
   d.relayNode.port.onmessage=e=>{
     if(!d.relayActive||!d.connected||d.ws?.readyState!==WebSocket.OPEN)return;
     if((d.ws.bufferedAmount||0)>64000){d.relayDropped=(d.relayDropped||0)+1;return;}
@@ -806,8 +831,8 @@ async function toggleMicrophone(){
   }
   try{
     if(!d.connected)throw Error('Attendez la connexion à la salle.');
-    // Browser echo cancellation + noise suppression first. Avoid auto gain pumping up idle noise.
-    d.micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false,channelCount:1},video:false});
+    // Browser gain control first; user gain then compression prevents clipping on normal speech.
+    d.micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1},video:false});
     d.audioContext=new AudioContext({latencyHint:'interactive'});
     const ctx=d.audioContext;
     d.voiceInput=ctx.createMediaStreamSource(d.micStream);
@@ -815,11 +840,11 @@ async function toggleMicrophone(){
     const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=6200;
     const compressor=ctx.createDynamicsCompressor();compressor.threshold.value=-26;
     compressor.knee.value=14;compressor.ratio.value=2.5;compressor.attack.value=.006;compressor.release.value=.18;
-    d.voiceGate=ctx.createGain();d.voiceGate.gain.value=$('micGateOn').checked?.12:1; // soft floor avoids a dead mic when background timers are throttled
+    d.micGainNode=ctx.createGain();d.micGainNode.gain.value=voiceGain($('micGain').value);d.micPeak=0;d.voiceGate=ctx.createGain();d.voiceGate.gain.value=speechGate($('micGateOn').checked,false);
     const output=ctx.createMediaStreamDestination();
-    d.voiceInput.connect(hp);hp.connect(lp);lp.connect(compressor);compressor.connect(d.voiceGate);d.voiceGate.connect(output);
+    d.voiceInput.connect(hp);hp.connect(lp);lp.connect(d.micGainNode);d.micGainNode.connect(compressor);compressor.connect(d.voiceGate);d.voiceGate.connect(output);
     d.voiceStream=output.stream;d.voiceFilters=[hp,lp,compressor];
-    d.analyser=ctx.createAnalyser();d.analyser.fftSize=2048;d.analyser.smoothingTimeConstant=.28;lp.connect(d.analyser);
+    d.analyser=ctx.createAnalyser();d.analyser.fftSize=2048;d.analyser.smoothingTimeConstant=.28;d.micGainNode.connect(d.analyser);
     await resumeVoiceContext(ctx);
     d.micReady=true;d.voiceAck=false;d.voiceError='';d.voicePhase='ready';d.voiceAttemptSince=0;d.relayLastAttempt=0;
     for(const track of d.micStream.getAudioTracks())track.addEventListener?.('ended',()=>{if(d.micReady){toggleMicrophone().then(()=>markVoiceFailure('Microphone déconnecté : réactivez-le.'));}});
@@ -830,7 +855,7 @@ async function toggleMicrophone(){
   }finally{micBusy=false;$('micButton').disabled=false;}
 }
 $('micButton').addEventListener('click',toggleMicrophone);
-$('micGateOn').addEventListener('change',()=>{if(d.voiceGate&&d.audioContext)d.voiceGate.gain.setTargetAtTime($('micGateOn').checked&&!d.speaking?.12:1,d.audioContext.currentTime,.025);});
+$('micGateOn').addEventListener('change',()=>{if(d.voiceGate&&d.audioContext)d.voiceGate.gain.setTargetAtTime(speechGate($('micGateOn').checked,d.speaking),d.audioContext.currentTime,.025);});
 // Reconcile lost presence notifications, failed offers and silently stuck ICE negotiations.
 d.voiceWatchdog=setInterval(()=>{
   if(!d.connected||!d.micReady)return;
@@ -858,11 +883,11 @@ function startSpeechMonitor(){
     if(!d.micReady||!d.analyser||!d.audioContext)return;
     d.analyser.getFloatTimeDomainData(samples);
     let power=0;for(let i=0;i<samples.length;i++)power+=samples[i]*samples[i];
-    const state=detector.update(Math.sqrt(power/samples.length),Date.now());d.micLevel=state.level;
+    const state=detector.update(Math.sqrt(power/samples.length),Date.now());d.micLevel=state.level;d.micPeak=Math.max(state.level,(d.micPeak||0)*.985);
     const speaking=state.speaking;
     if(d.voiceGate){
       const gain=d.voiceGate.gain;
-      gain.setTargetAtTime(speaking||!$('micGateOn').checked?1:.12,d.audioContext.currentTime,speaking?.015:.075);
+      gain.setTargetAtTime(speechGate($('micGateOn').checked,speaking),d.audioContext.currentTime,speaking?.015:.075);
     }
     const db=Math.max(-90,Math.round(20*Math.log10(Math.max(state.level,.00003))));
     $('voiceActivity').textContent=(speaking?'● Votre voix est détectée':'○ Micro silencieux (bruit de fond filtré)')+' · '+db+' dBFS';
