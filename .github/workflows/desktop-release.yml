@@ -13,19 +13,22 @@ jobs:
             arch: x64
             platform: win
             electron_platform: win32
+            electron_version: 45.2.1
             electron_sha256: a17f87a95a62e8f336d6fa18e57b9bc83d513b02211e4e5771a45cfd7482740e
             name: DuoSync-Windows-x64.exe
           - runner: macos-15
             arch: arm64
             platform: mac
             electron_platform: darwin
-            electron_sha256: 93e1976a66d58004bf25e5b777c979cc3c03513868d5faf294bcd6f58e63bd24
+            electron_version: 43.8.13
+            electron_sha256: e469679f26c5c9fa1c0e02572613bd7842bb1b09c259309fc3dcaba32c217bac
             name: DuoSync-macOS-arm64.zip
           - runner: macos-15-intel
             arch: x64
             platform: mac
             electron_platform: darwin
-            electron_sha256: 865396e65fc869c2d824a77e1c1bb4c2f5d3392566f00b5e5edeeec1b3f11bed
+            electron_version: 43.8.13
+            electron_sha256: 775d9260ba9e8861dd8e92ebb31a142133c1753e52d2f124f99b0e45eaecbad7
             name: DuoSync-macOS-x64.zip
     runs-on: ${{ matrix.runner }}
     steps:
@@ -34,6 +37,14 @@ jobs:
         with:
           node-version: 22
       - run: npm run check
+      - name: Choisir le moteur par plateforme
+        working-directory: desktop
+        shell: bash
+        env:
+          ECS_VERSION: ${{ matrix.electron_version }}
+        run: |
+          set -euo pipefail
+          npm pkg set "devDependencies.electron=https://github.com/castlabs/electron-releases#v${ECS_VERSION}+wvcus" "build.electronVersion=${ECS_VERSION}"
       - run: npm install --prefix desktop --no-audit --no-fund
       - name: Telecharger et verifier le moteur Castlabs officiel
         working-directory: desktop
@@ -43,10 +54,11 @@ jobs:
           ECS_PLATFORM: ${{ matrix.electron_platform }}
           ECS_ARCH: ${{ matrix.arch }}
           ECS_SHA256: ${{ matrix.electron_sha256 }}
+          ECS_VERSION: ${{ matrix.electron_version }}
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').build.electronVersion")
-          test "$VERSION" = "45.2.1"
+          test "$VERSION" = "$ECS_VERSION"
           TAG="v${VERSION}+wvcus"
           ASSET="electron-${TAG}-${ECS_PLATFORM}-${ECS_ARCH}.zip"
           # electron-builder v26 expects the ordinary Electron naming convention.
@@ -75,6 +87,37 @@ jobs:
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
         run: npx electron-builder --mac zip --${{ matrix.arch }} --publish never --config.electronDist=.electron-dist
+      - name: Verifier la compatibilite Monterey du paquet macOS
+        if: matrix.platform == 'mac'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PYCODE'
+          import pathlib, plistlib, zipfile
+          packages = list(pathlib.Path('dist').glob('DuoSync-macOS-*.zip'))
+          assert len(packages) == 1, f'Expected one Mac ZIP, found {packages}'
+          def version_tuple(value):
+              return tuple(int(x) for x in str(value).split('.'))
+          with zipfile.ZipFile(packages[0]) as z:
+              top = [n for n in z.namelist() if n.endswith('.app/Contents/Info.plist') and n.count('.app/') == 1]
+              assert len(top) == 1, f'Cannot identify app Info.plist: {top}'
+              for name in z.namelist():
+                  if not name.endswith('Info.plist') or not (name == top[0] or '/Frameworks/' in name):
+                      continue
+                  with z.open(name) as f:
+                      info = plistlib.load(f)
+                  minimum = info.get('LSMinimumSystemVersion')
+                  if name == top[0]:
+                      assert minimum, 'No minimum macOS version in main application plist'
+                  if minimum:
+                      print(f'{name}: minimum macOS {minimum}')
+                      assert version_tuple(minimum) <= (12, 7, 6), f'Monterey incompatible: {name} requires {minimum}'
+                  for arch, value in info.get('LSMinimumSystemVersionByArchitecture', {}).items():
+                      print(f'{name}: {arch} minimum {value}')
+                      assert version_tuple(value) <= (12, 7, 6), f'Monterey incompatible: {name} requires {value}'
+          print('Mac ZIP metadata compatible with macOS 12.7.6; real launch still requires testing.')
+          PYCODE
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
