@@ -46,7 +46,9 @@ if (/^[a-f0-9]{24}$/.test(new URLSearchParams(location.hash.slice(1)).get('room'
   const p=new URLSearchParams(location.hash.slice(1));
   if(p.get('peer')!==peerId){p.set('peer',peerId);history.replaceState(null,'',location.pathname+location.search+'#'+p.toString());}
 }
-const d = { ...urlState(), ws:null, source:null, playback:{position:0,playing:false,pending:false,revision:0}, peers:[], serverOffset:0,
+const desktopQuery=new URLSearchParams(location.search);
+const desktopShell=desktopQuery.get('desktop')==='1';
+const d = { ...urlState(), desktopSolo:desktopShell&&desktopQuery.get('desktopMode')==='solo', authRejected:false, ws:null, source:null, playback:{position:0,playing:false,pending:false,revision:0}, peers:[], serverOffset:0,
   playerMode:null, hls:null, dash:null, yt:null, ytReady:false, sourceKey:'', preparing:null, prepareTimer:null, playTimer:null,
   connected:false, lastRosterAt:0, micStream:null, voiceStream:null, voiceInput:null, voiceGate:null, voiceFilters:null, audioContext:null, analyser:null, rtc:null, remoteId:null, queuedIce:[], speaking:false,
   otherSpeaking:new Set(), lastSpeech:0, voiceConnected:false, normalVolume:0.75, duckLevel:0.25, duckEnabled:true, voiceMonitor:null,
@@ -82,7 +84,7 @@ $('join').addEventListener('click',()=>{
 });
 $('inviteLink').addEventListener('keydown',e=>{if(e.key==='Enter')$('join').click();});
 function showLandingError(s){$('landingError').textContent=s;show('landingError',true);}
-function send(msg){if(d.ws?.readyState===WebSocket.OPEN) d.ws.send(JSON.stringify(msg));}
+function send(msg){if(d.desktopSolo&&['source','intent','ready','report'].includes(msg.t))return;if(d.ws?.readyState===WebSocket.OPEN) d.ws.send(JSON.stringify(msg));}
 function syncClock(serverNow,sent){
   const now=Date.now(); const estimate=sent ? now-(now-sent)/2 : now;
   d.serverOffset=serverNow-estimate;
@@ -91,12 +93,14 @@ function connect(){
   const wsProtocol=location.protocol==='https:'?'wss:':'ws:';
   const ws=new WebSocket(`${wsProtocol}//${location.host}/api/room/${d.roomId}/ws`); d.ws=ws;
   $('connText').textContent='Connexion en cours…';$('connDot').className='dot amber';
-  ws.onopen=()=>send({t:'auth',secret:d.secret,peerId,kind:'app',name:savedName});
+  ws.onopen=()=>send({t:'auth',secret:d.secret,peerId,kind:'app',name:savedName,...(desktopShell?{watchActive:!d.desktopSolo}:{})});
   ws.onmessage=ev=>{try{handleMessage(JSON.parse(ev.data));}catch(err){console.error('DuoSync',err);}};
   ws.onclose=event=>{
     if (d.ws !== ws) return; // A stale socket must never reset a newer connection.
     d.connected=false;d.chatPending=null;updateChatStatus();stopRelay(false);d.otherSpeaking.clear();applyDucking();
     const replaced=event.code===4009;
+    d.authRejected=event.code===1008;
+    if(d.authRejected){$('connText').textContent=event.reason==='Salle complète'?'Salle complète':'Invitation refusée';$('connDot').className='dot amber';d.voiceAck=false;closeRtc();updateVoiceStatus();return;}
     $('connText').textContent=replaced?'Salle déjà ouverte dans un autre onglet':'Connexion perdue · reconnexion';
     $('connDot').className='dot amber';
     $('syncBadge').textContent='⏸ Déconnecté';pauseLocal();closeRtc();d.voiceAck=false;d.voiceError='';updateVoiceStatus();
@@ -152,7 +156,7 @@ function handleMessage(msg){
   switch(msg.t){
     case 'welcome':
       rememberRoom(d);
-      d.connected=true;updateChatStatus();
+      d.authRejected=false;d.connected=true;updateChatStatus();
       if (d.micReady) {d.voiceAck=false;send({t:'voice-ready',ready:true});if(d.speaking)send({t:'speaking',active:true});}syncClock(msg.serverNow);$('connText').textContent='Salle connectée';$('connDot').className='dot teal';
       applyState(msg);onRoster(msg.peers||[]);renderChatHistory(msg.chat||[]);send({t:'ping',sent:Date.now()});break;
     case 'chat-message':receiveChatMessage(msg.message);break;
@@ -292,7 +296,7 @@ function applyState(msg){
   const prevSource=d.source?`${d.source.type}:${d.source.url}:${d.source.format||''}`:'';
   d.source=msg.source||null;d.playback=msg.playback||d.playback;
   const current=d.source?`${d.source.type}:${d.source.url}:${d.source.format||''}`:'';
-  if(prevSource!==current)d.sourceLoadPromise=loadSource(d.source).catch(e=>notice('Lecture non prise en charge : '+e.message,9500));
+  if(!d.desktopSolo&&prevSource!==current)d.sourceLoadPromise=loadSource(d.source).catch(e=>notice('Lecture non prise en charge : '+e.message,9500));
   $('sourceTitle').textContent=d.source ? (d.source.title||new URL(d.source.url).hostname) : 'Choisissez votre premier épisode';
   $('sourceInfo').textContent=d.source ? ({external:d.source.format==='embed'?'Lecteur intégré assisté':'DuoSync Desktop',iframe:'Lecteur intégré (iframe)',direct:'Lecteur DuoSync',youtube:'YouTube intégré',vimeo:'Vimeo intégré'}[d.source.type]) : 'Aucune vidéo sélectionnée';
   if(d.source && $('sourceUrl').value!==d.source.url)$('sourceUrl').value=d.source.url;
@@ -302,6 +306,7 @@ function applyState(msg){
   if(d.source?.type==='iframe' && (d.source.format==='manual'||d.frameManual))$('syncBadge').textContent='Lecture manuelle · non synchronisée';
   if (!d.playback.playing) show('enablePlayback',false);
   $('waitingTitle').textContent='On prépare les deux lecteurs…';
+  if(d.desktopSolo){$('syncBadge').textContent='Mode solo · salle toujours connectée';show('waitingMask',false);}
 }
 function identifySource(url,format='auto'){
   const u=new URL(url);if(u.protocol!=='https:')throw Error('Une URL HTTPS est nécessaire.');
@@ -505,7 +510,9 @@ function pauseLocal(){if(d.playerMode==='direct')$('video').pause();if(isEmbed()
 function playLocal(){if(d.playerMode==='direct')$('video').play().catch(()=>{show('enablePlayback',true);send({t:'intent',action:'pause'});notice('Lecture automatique bloquée : cliquez une fois sur « Autoriser la lecture ».',7500);});
   if(isEmbed()&&d.ytReady)try{d.embedCommandUntil=Date.now()+1200;d.yt.playVideo();}catch{}}
 async function onCommand(msg){
+  if(d.desktopSolo)return;
   await d.sourceLoadPromise;
+  if(d.desktopSolo)return;
   if(d.playerMode==='external'||d.frameManual)return;
   if(msg.action==='pause'){clearTimeout(d.playTimer);clearInterval(d.prepareTimer);d.preparing=null;pauseLocal();seekLocal(msg.position);show('waitingMask',false);}
   if(msg.action==='seek'){clearTimeout(d.playTimer);clearInterval(d.prepareTimer);d.preparing=null;pauseLocal();seekLocal(msg.position);show('waitingMask',false);}
@@ -528,11 +535,11 @@ async function onCommand(msg){
     clearInterval(d.prepareTimer);clearTimeout(d.playTimer);d.preparing=null;
     pauseLocal();seekLocal(msg.position);
     const delay=Math.max(0,msg.startAt-(Date.now()+d.serverOffset));
-    d.playTimer=setTimeout(()=>{show('waitingMask',false);playLocal();},delay);
+    d.playTimer=setTimeout(()=>{if(d.desktopSolo)return;show('waitingMask',false);playLocal();},delay);
   }
 }
 function sendReport(force=false){
-  if(!d.connected||!d.source||d.source.type==='external'||d.frameManual||(d.playerMode==='iframe'&&!d.frameSupported))return;
+  if(d.desktopSolo||!d.connected||!d.source||d.source.type==='external'||d.frameManual||(d.playerMode==='iframe'&&!d.frameSupported))return;
   if(!force && d.playback.pending && !d.preparing)return;
   const video=$('video');
   send({t:'report',position:currentPosition(),bufferedAhead:bufferedAhead(),ready:ready(),stalled:d.playerMode==='direct'?((!video.paused&&(video.readyState<3 || video.seeking))||(d.playback.playing&&video.paused&&Date.now()>(d.playback.startedAt-d.serverOffset)+1600)):((d.playerMode==='vimeo'||d.playerMode==='iframe')&&d.ytReady&&(d.yt.getPlayerState()===3||(d.playerMode==='iframe'&&d.playback.playing&&d.yt.getPlayerState()===2&&Date.now()>(d.playback.startedAt-d.serverOffset)+2200)))});
@@ -583,7 +590,7 @@ function applyDucking(){
   send({t:'duck-settings',level:Math.round(d.duckLevel*100),normal:Math.round(d.normalVolume*100),enabled:d.duckEnabled});
 }
 $('copyDiagnostics').addEventListener('click',()=>{
-  const safe={version:'2.1.0',time:new Date().toISOString(),serverConnected:d.connected,roomCode:roomCode(d.roomId),rosterAgeMs:d.lastRosterAt?Date.now()-d.lastRosterAt:null,participants:d.peers.map(p=>({app:p.app,desktop:p.desktop,micReady:p.voiceReady})),sourceType:d.source?.type||null,playing:d.playback.playing,pending:d.playback.pending,mode:d.playerMode,videoReady:ready(),bufferedSeconds:Math.round(bufferedAhead()*10)/10,rtcState:d.rtc?.connectionState||'none',rtcAudio:d.rtcAudioStats||null,iceState:d.rtc?.iceConnectionState||'none',microphoneEnabled:d.micReady,serverAcknowledgesMicrophone:d.voiceAck,voiceStatus:$('voiceStatus').textContent,voicePhase:d.voicePhase,iceMode:d.iceLabel,voiceError:d.voiceError||null,remoteAudioPaused:$('remoteAudio').paused,audioContextState:d.audioContext?.state||null,micTrackState:d.micStream?.getAudioTracks()?.[0]?.readyState||null,micTrackMuted:d.micStream?.getAudioTracks()?.[0]?.muted??null,micLevel:d.micLevel??null,relayDropped:d.relayDropped||0,lastRelayPacketAgeMs:d.lastRelayReceived?Date.now()-d.lastRelayReceived:null,relayActive:d.relayActive,relaySent:d.relaySent,relayReceived:d.relayReceived,voiceSignal:{...d.voiceSignal},voiceLastEvent:d.voiceLastEvent,voiceEventHistory:d.voiceLog};
+  const safe={version:'2.1.1',time:new Date().toISOString(),serverConnected:d.connected,roomCode:roomCode(d.roomId),rosterAgeMs:d.lastRosterAt?Date.now()-d.lastRosterAt:null,participants:d.peers.map(p=>({app:p.app,desktop:p.desktop,micReady:p.voiceReady})),sourceType:d.source?.type||null,playing:d.playback.playing,pending:d.playback.pending,mode:d.playerMode,videoReady:ready(),bufferedSeconds:Math.round(bufferedAhead()*10)/10,rtcState:d.rtc?.connectionState||'none',rtcAudio:d.rtcAudioStats||null,iceState:d.rtc?.iceConnectionState||'none',microphoneEnabled:d.micReady,serverAcknowledgesMicrophone:d.voiceAck,voiceStatus:$('voiceStatus').textContent,voicePhase:d.voicePhase,iceMode:d.iceLabel,voiceError:d.voiceError||null,remoteAudioPaused:$('remoteAudio').paused,audioContextState:d.audioContext?.state||null,micTrackState:d.micStream?.getAudioTracks()?.[0]?.readyState||null,micTrackMuted:d.micStream?.getAudioTracks()?.[0]?.muted??null,micLevel:d.micLevel??null,relayDropped:d.relayDropped||0,lastRelayPacketAgeMs:d.lastRelayReceived?Date.now()-d.lastRelayReceived:null,relayActive:d.relayActive,relaySent:d.relaySent,relayReceived:d.relayReceived,voiceSignal:{...d.voiceSignal},voiceLastEvent:d.voiceLastEvent,voiceEventHistory:d.voiceLog};
   copy(JSON.stringify(safe,null,2),'Diagnostic sans identifiants copié.');
 });
 $('copyInvite').addEventListener('click',()=>copy(`${location.origin}/#${new URLSearchParams({room:d.roomId,key:d.secret})}`,'Invitation copiée.'));
@@ -881,6 +888,29 @@ setInterval(()=>{
   }
 },750);
 window.addEventListener('beforeunload',()=>{d.ending=true;d.micStream?.getTracks().forEach(t=>t.stop());d.ws?.close();});
-if(/^[a-f0-9]{24}$/.test(d.roomId||'') && /^[a-f0-9]{48}$/.test(d.secret||'')){
+// The desktop main process calls these only in its trusted room view. No native IPC is exposed here.
+if(desktopShell){
+  document.body?.classList.toggle('desktop-solo',d.desktopSolo);
+  window.__duosyncDesktopRoomStatus=()=>({phase:d.authRejected?'rejected':d.connected?'connected':validRoom(d)?'connecting':'landing',detail:$('connText').textContent});
+  window.__duosyncDesktopSetMode=async(mode)=>{
+    const solo=mode==='solo';
+    const u=new URL(location.href);u.searchParams.set('desktopMode',solo?'solo':'duo');history.replaceState(null,'',u.href);
+    if(d.desktopSolo===solo)return true;
+    d.desktopSolo=solo;document.body?.classList.toggle('desktop-solo',solo);
+    if(solo){
+      send({t:'watch-mode',active:false});
+      clearTimeout(d.playTimer);clearInterval(d.prepareTimer);d.preparing=null;
+      d.sourceLoadPromise=loadSource(null).catch(()=>{});await d.sourceLoadPromise;
+      $('syncBadge').textContent='Mode solo · salle toujours connectée';show('waitingMask',false);
+    }else{
+      d.sourceLoadPromise=loadSource(d.source).catch(e=>notice('Lecture non prise en charge : '+e.message));
+      send({t:'watch-mode',active:true});
+    }
+    return true;
+  };
+  window.__duosyncDesktopForget=()=>{d.ending=true;forgetLastRoom();d.micStream?.getTracks().forEach(t=>t.stop());d.ws?.close();return true;};
+}
+if(validRoom(d)){
   show('landing',false);show('room',true);connect();
 }else{show('landing',true);show('room',false);}
+

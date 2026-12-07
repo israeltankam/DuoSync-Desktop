@@ -4,7 +4,7 @@ function layout({width,height,toolbar=128,mode='solo',active='video',side=true,f
  const h=Math.max(0,height-(full?0:toolbar)),y=full?0:toolbar;
  const split=!full&&mode==='duo'&&active==='video'&&side&&width>=900;
  const rw=split?Math.min(460,Math.max(340,Math.round(width*.33))):width;
- return {roomVisible:mode==='duo'&&(active==='room'||split),videoVisible:active==='video',room:{x:split?width-rw:0,y,width:rw,height:h},video:{x:0,y,width:split?width-rw:width,height:h}};
+ return {roomVisible:active==='room'||split,videoVisible:active==='video',room:{x:split?width-rw:0,y,width:rw,height:h},video:{x:0,y,width:split?width-rw:width,height:h}};
 }
 function frameAdapter(frame,cache){if(!frame)return null;if(cache.has(frame))return cache.get(frame);const adapter={raw:frame,evaluate:(fn,arg)=>frame.executeJavaScript(`(${fn.toString()})(${arg===undefined?'undefined':JSON.stringify(arg)})`),parentFrame:()=>frameAdapter(frame.parent,cache)};cache.set(frame,adapter);return adapter;}
 class EmbeddedPage {

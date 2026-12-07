@@ -32,8 +32,8 @@ function videoOperation({action='sample',position,volume,token}){
 }
 class DesktopSync {
   constructor({context,origin,status=()=>{},onSource=()=>{},socketFactory=url=>new WebSocket(url),now=()=>Date.now()}){Object.assign(this,{context,origin,status,onSource,socketFactory,now});this.mode='solo';this.token=randomUUID();this.speakers=new Set();this.duck={normal:75,level:25,enabled:true};this.offset=0;this.generation=0;this.messageQueue=Promise.resolve();this.lastPing=0;this.lastReport=0;this.lastVolume=null;}
-  async duo(page){await this.disconnect();this.mode='duo';this.roomPage=page;this.status('Ouvrez votre salle dans le navigateur DuoSync.');if(!this.timer)this.timer=setInterval(()=>this.tick().catch(e=>this.status('Lecteur : '+e.message)),220);}
-  async solo(){this.mode='solo';clearInterval(this.timer);this.timer=null;await this.disconnect();if(this.roomPage&&!this.roomPage.isClosed())await this.roomPage.close().catch(()=>{});this.roomPage=null;this.status('Mode solo · aucune synchronisation ni attente.');}
+  async duo(page){if(this.mode==='duo'&&this.roomPage===page)return;await this.disconnect();this.mode='duo';this.roomPage=page;this.status('Ouvrez votre salle dans le navigateur DuoSync.');if(!this.timer)this.timer=setInterval(()=>this.tick().catch(e=>this.status('Lecteur : '+e.message)),220);}
+  async solo(){this.mode='solo';clearInterval(this.timer);this.timer=null;await this.disconnect();this.status('Mode solo · lecture indépendante.');}
   async disconnect(){this.generation++;this.cancel();const old=this.socket;this.socket=null;this.config=null;this.authed=false;this.source=null;this.playback=null;this.speakers.clear();if(old)try{old.close();}catch{};if(this.frame){try{await this.frame.evaluate(videoOperation,{action:'detach',volume:this.duck.normal/100,token:this.token});}catch{}this.frame=null;}this.lastVolume=null;}
   cancel(){this.pending=null;this.ack=null;clearTimeout(this.playTimer);this.playTimer=null;this.commandRevision=-1;}
   send(m){if(this.socket?.readyState===1){this.socket.send(JSON.stringify(m));return true;}return false;}
@@ -41,8 +41,8 @@ class DesktopSync {
     if(!this.roomPage||this.roomPage.isClosed()){await this.disconnect();this.status('Salle fermée · rouvrez-la depuis DuoSync Desktop.');return;}
     const c=roomFromUrl(this.roomPage.url(),this.origin);if(!c){if(this.socket)await this.disconnect();return;}
     // Wait until web session has been authenticated; never create a ghost room participant.
-    const accepted=await this.roomPage.evaluate(()=>document.getElementById('connText')?.textContent==='Salle connectée').catch(()=>false);if(!accepted){if(this.socket)await this.disconnect();return;}
-    if(!this.socket||JSON.stringify(c)!==JSON.stringify(this.config)){await this.disconnect();this.connect(c);return;}
+    const generationAtStart=this.generation;const accepted=await this.roomPage.evaluate(()=>document.getElementById('connText')?.textContent==='Salle connectée').catch(()=>false);if(this.mode!=='duo'||generationAtStart!==this.generation)return;if(!accepted){if(this.socket)await this.disconnect();return;}
+    if(!this.socket||JSON.stringify(c)!==JSON.stringify(this.config)){await this.disconnect();if(this.mode==='duo')this.connect(c);return;}
     if(!this.authed)return;
     if(this.now()-this.lastPing>3000){this.lastPing=this.now();this.send({t:'ping',sent:this.lastPing});}
     if(this.source?.type!=='external')return;
@@ -61,9 +61,10 @@ class DesktopSync {
     ws.onclose=()=>{if(ws!==this.socket)return;this.socket=null;this.authed=false;this.cancel();if(this.frame)void this.frame.evaluate(videoOperation,{action:'pause',token:this.token}).catch(()=>{});this.status('Connexion interrompue · reconnexion.');};ws.onerror=()=>this.status('Connexion au serveur indisponible.');
   }
   async message(m){
+    if(this.mode!=='duo')return;
     if(m.t==='welcome'||m.t==='state'){
       if(m.t==='welcome'){this.authed=true;this.offset=m.serverNow-this.now();this.status('Desktop connecté à la salle.');this.send({t:'ping',sent:this.now()});}
-      if(!sameSource(this.source,m.source)&&!(this.source==null&&m.source==null)){this.cancel();this.generation++;if(this.frame){await this.frame.evaluate(videoOperation,{action:'pause',token:this.token}).catch(()=>{});await this.frame.evaluate(videoOperation,{action:'detach',volume:this.duck.normal/100,token:this.token}).catch(()=>{});}this.frame=null;this.lastVolume=null;this.source=m.source;this.videoGeneration=null;if(this.source?.type==='external')await this.openSource();this.onSource(this.source);}
+      if(!sameSource(this.source,m.source)&&!(this.source==null&&m.source==null)){this.cancel();const generation=++this.generation;if(this.frame){await this.frame.evaluate(videoOperation,{action:'pause',token:this.token}).catch(()=>{});await this.frame.evaluate(videoOperation,{action:'detach',volume:this.duck.normal/100,token:this.token}).catch(()=>{});}if(this.mode!=='duo'||generation!==this.generation)return;this.frame=null;this.lastVolume=null;this.source=m.source;this.videoGeneration=null;if(this.source?.type==='external')await this.openSource();if(this.mode!=='duo'||generation!==this.generation)return;this.onSource(this.source);}
       this.source=m.source;this.playback=m.playback;
       if(this.source?.type==='external'&&m.playback?.pending&&this.pending?.nonce!==m.playback.nonce){this.pending={position:m.playback.position,nonce:m.playback.nonce};this.ack=null;}
       if(m.t==='welcome'&&this.source?.type==='external'&&m.playback?.playing)this.send({t:'intent',action:'pause'});
@@ -75,7 +76,7 @@ class DesktopSync {
     else if(m.t==='notice'||m.t==='error')this.status(m.message);
   }
   roster(peers){if(Array.isArray(peers))this.speakers=new Set(peers.filter(p=>p.speaking).map(p=>p.peerId));}
-  async openSource(){const u=publicUrl(this.source.url);if(u.origin===this.origin)throw Error('Une salle ne peut pas devenir un lecteur.');if(this.source.format==='embed'){this.targetPage=this.roomPage;await this.roomPage.bringToFront().catch(()=>{});return;}
+  async openSource(){if(this.mode!=='duo')return;const u=publicUrl(this.source.url);if(u.origin===this.origin)throw Error('Une salle ne peut pas devenir un lecteur.');if(this.source.format==='embed'){this.targetPage=this.roomPage;await this.roomPage.bringToFront().catch(()=>{});return;}
     // Reuse the dedicated tab; same profile and service login as solo mode.
     if(!this.videoPage||this.videoPage.isClosed())this.videoPage=await this.context.newPage();this.targetPage=this.videoPage;
     if(!samePage(this.videoPage.url(),u.href)){const p=this.videoPage;void p.goto(u.href,{waitUntil:'domcontentloaded',timeout:45000}).catch(()=>this.status('Page vidéo en chargement ou accès à confirmer.'));}
@@ -93,11 +94,11 @@ class DesktopSync {
     this.lastProbe=this.now();
     const scored=await Promise.all(frames.map(async f=>({f,p:await f.evaluate(videoOperation,{action:'probe'}).catch(()=>null)})));scored.sort((a,b)=>(b.p?.score??-Infinity)-(a.p?.score??-Infinity));const selected=scored.find(x=>x.p&&x.p.score>0)?.f||null;if(selected!==this.frame){this.frame=selected;this.lastVolume=null;}return selected;
   }
-  async command(c){if(Number.isFinite(c.revision)&&c.revision<this.commandRevision)return;this.commandRevision=c.revision??this.commandRevision;
+  async command(c){if(this.mode!=='duo')return;const generation=this.generation;if(Number.isFinite(c.revision)&&c.revision<this.commandRevision)return;this.commandRevision=c.revision??this.commandRevision;
     if(c.action!=='correct'){clearTimeout(this.playTimer);this.playTimer=null;this.pending=null;this.ack=null;}
     if(c.action==='prepare'){this.pending={nonce:c.nonce,position:c.position};return;}
     if(c.action==='playAt'){const generation=this.generation,revision=this.commandRevision;this.playTimer=setTimeout(async()=>{this.playTimer=null;if(generation!==this.generation||this.mode!=='duo'||revision!==this.commandRevision)return;const f=await this.selectFrame();if(generation!==this.generation||revision!==this.commandRevision||this.mode!=='duo')return;if(!f){this.send({t:'intent',action:'pause'});this.status('Lecteur non disponible au démarrage.');return;}const r=await f.evaluate(videoOperation,{action:'play',position:c.position,token:this.token}).catch(e=>({error:e.message}));if(r?.error){this.send({t:'intent',action:'pause'});this.status('Lecture refusée : cliquez sur Lecture dans le lecteur officiel.');}else this.status('Lecture commune demandée au lecteur.');},Math.max(0,c.startAt-(this.now()+this.offset)));return;}
-    const f=await this.selectFrame();if(f)await f.evaluate(videoOperation,{action:c.action==='correct'?'seek':'pause',position:c.position,token:this.token}).catch(()=>{});
+    const f=await this.selectFrame();if(f&&this.mode==='duo'&&generation===this.generation)await f.evaluate(videoOperation,{action:c.action==='correct'?'seek':'pause',position:c.position,token:this.token}).catch(()=>{});
   }
   async share(url){if(this.mode!=='duo'||!this.authed)throw Error('Rejoignez d’abord votre salle.');const u=publicUrl(url);if(u.origin===this.origin)throw Error('Choisissez un onglet vidéo.');this.send({t:'source',source:{type:'external',url:u.href}});}
 }

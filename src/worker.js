@@ -42,7 +42,7 @@ export default {
     if (url.pathname.startsWith('/api/') && request.method !== 'GET' && origin && origin !== url.origin) {
       return json({ error: 'Origine non autorisée.' }, 403);
     }
-    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '2.1.0' });
+    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '2.1.1' });
     if (url.pathname === '/api/create' && request.method === 'POST') {
       const body = await parseBody(request);
       if (!env.CREATOR_PIN) return json({ error: 'CREATOR_PIN absent. Lancez INSTALLER.bat.' }, 503);
@@ -157,9 +157,10 @@ export class Room {
   watcherSockets(source) {
     const kind = source?.type === 'external' ? 'desktop' : 'app';
     const unique = new Map();
+    const soloPeers=new Set(this.sockets().map(ws=>ws.deserializeAttachment()).filter(a=>a.kind==='app'&&a.watchActive===false).map(a=>a.peerId));
     for (const ws of this.sockets()) {
       const a = ws.deserializeAttachment();
-      if (a.kind === kind) unique.set(a.peerId, ws);
+      if (a.kind === kind && a.watchActive !== false && !soloPeers.has(a.peerId)) unique.set(a.peerId, ws);
     }
     return unique;
   }
@@ -221,7 +222,7 @@ export class Room {
           try { old.close(4009, 'Session remplacée'); } catch {}
         }
       }
-      ws.serializeAttachment({ authed: true, peerId: msg.peerId, kind: msg.kind, name: String(msg.name || 'Invité').slice(0, 30), voiceReady: false, report: null, readyFor: null, speaking: false, voiceRelay: false });
+      ws.serializeAttachment({ authed: true, peerId: msg.peerId, kind: msg.kind, watchActive:msg.kind==='app'?msg.watchActive!==false:true, name: String(msg.name || 'Invité').slice(0, 30), voiceReady: false, report: null, readyFor: null, speaking: false, voiceRelay: false });
       this.send(ws, { t: 'welcome', source: d.source, playback: d.playback, peers: this.members(), chat: msg.kind === 'app' ? await this.chatHistory() : [], serverNow: Date.now() });
       this.roster();
       await this.prepareIfPossible();
@@ -330,6 +331,18 @@ export class Room {
     }
     let d = await this.ctx.storage.get('room');
     if (!d) return;
+    // Solo is a playback preference, not a room disconnect. Chat and voice remain authorised.
+    if (msg.t === 'watch-mode' && a.kind === 'app' && typeof msg.active === 'boolean') {
+      const wasActive=a.watchActive!==false;
+      if(wasActive===msg.active)return;
+      ws.serializeAttachment({...a,watchActive:msg.active,readyFor:null,report:null});
+      if(wasActive&&!msg.active&&(d.playback.playing||d.playback.pending||d.playback.autostart))await this.stopPlayback('mode solo');
+      if(msg.active)await this.prepareIfPossible();
+      d=await this.ctx.storage.get('room');
+      this.send(ws,{t:'state',source:d.source,playback:d.playback,serverNow:Date.now()});
+      return;
+    }
+    if(['source','intent','ready','report'].includes(msg.t)&&(a.watchActive===false||this.sockets().some(other=>{const b=other.deserializeAttachment();return b.kind==='app'&&b.peerId===a.peerId&&b.watchActive===false;})))return;
     if (msg.t === 'source' && ['app', 'desktop'].includes(a.kind)) {
       const source = cleanSource(msg.source);
       if (!source) { this.send(ws, { t: 'source-ack',requestId:msg.requestId||null,accepted:false,error:'Lien vidéo non compatible.' }); return; }
@@ -412,7 +425,7 @@ export class Room {
     if (d?.playback.playing || d?.playback.pending || d?.playback.autostart) {
       // Only stop shared video when a CURRENT watching socket disappears.
       const watcherKind = d.source?.type === 'external' ? 'desktop' : 'app';
-      if (a.kind === watcherKind && !this.watcherSockets(d.source).has(a.peerId)) await this.stopPlayback('déconnexion');
+      if (a.kind === watcherKind && a.watchActive!==false && !this.watcherSockets(d.source).has(a.peerId)) await this.stopPlayback('déconnexion');
     }
     this.roster();
   }

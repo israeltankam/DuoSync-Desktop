@@ -1,13 +1,13 @@
-DUOSYNC 2.1.0 — compatibilite macOS Monterey
+DUOSYNC 2.1.1 — SALLE PERSISTANTE (correctif cumulatif)
+====================================================
+Ne pas appliquer l'ancien correctif invitation/deconnexion. Celui-ci est autonome et inclut le dernier workflow compatible macOS Monterey, avec le test d'interface Electron sur Windows et Mac.
 
-1. Extraire cette archive A LA RACINE du depot local DuoSync-Desktop.
-2. Remplacer .github/workflows/desktop-release.yml.
-3. GitHub Desktop : Commit to main, Push origin.
-4. Actions > DuoSync Desktop - Compiler et publier > Run workflow (main).
-5. Attendre la reussite de tous les jobs puis telecharger a nouveau le ZIP Mac adapte au processeur, dans Releases/v2.1.0.
+1. Sauvegarder le dossier de sources et le dossier de deploiement Cloudflare, s'ils sont distincts.
+2. Extraire CE ZIP directement a la racine du depot GitHub local DuoSync-Desktop, en acceptant de remplacer les fichiers. Si le deploiement Cloudflare est dans un autre dossier local, appliquer le meme ZIP aussi a ce dossier. Ne pas copier de secrets vers GitHub.
+3. Lancer TESTER.bat (67 tests attendus). Dans GitHub Desktop, commit puis Push origin. Lancer une NOUVELLE execution du workflow desktop-release.yml (Run workflow, branche main). Les 3 builds doivent etre verts et la release v2.1.1 doit contenir les 3 binaires.
+4. Dans le dossier de deploiement Cloudflare (celui contenant votre configuration actuelle), lancer CONFIGURER_TELECHARGEMENTS.bat. Si le depot propose entre crochets est correct, appuyer sur Entree. Sinon saisir israeltankam/DuoSync-Desktop (ou votre vrai depot). Lancer ensuite INSTALLER.bat, option 2. VERIFIER_DEPLOIEMENT.bat doit afficher 2.1.1. Les anciennes salles, le code createur et TURN restent sur le meme Worker.
+5. Depuis la page habituelle /desktop.html, telecharger les nouvelles applications (release v2.1.1, pas v2.1.0). Fermer les anciennes applications. Remplacer le .exe / .app, sans effacer les donnees locales. Sur Mac, choisir Intel ou Apple Silicon selon le processeur. Ne pas desactiver les protections du systeme.
+6. Premiere connexion : le createur utilise l'adresse du site et le code createur une seule fois (ou rejoint son ancienne salle avec le lien existant). Cliquer Copier l'invitation. La partenaire colle uniquement le lien complet dans Rejoindre une salle. Les deux doivent afficher Salle connectee. Si une ancienne salle a ete memorisee, elle peut etre restauree automatiquement.
+7. Solo : aucun nouveau login DuoSync, meme profil video, chat/voix conserves si actifs, lecture independante. Duo revient a la meme salle. Se deconnecter est une commande distincte avec confirmation ; elle oublie la salle de cet appareil, pas le compte video. Fermer puis rouvrir l'application ne demande pas le lien.
 
-Windows : Castlabs 45.2.1 conserve. Mac Intel et Apple Silicon : Castlabs 43.8.13+wvcus (3 decembre 2026).
-Les trois archives moteur sont verifiees par SHA-256. Le workflow controle le minimum macOS annonce dans les metadonnees des applications et frameworks des ZIP Mac. Il ne modifie pas artificiellement les minimums du moteur.
-Aucun changement des sources fonctionnelles, de Cloudflare, des secrets ou des URL de telechargement.
-Le tag et les noms de fichiers restent les memes : les fichiers de la release sont remplaces. Ne pas reutiliser le ZIP Mac deja telecharge.
-Limites : compilation GitHub, lancement sur Monterey et lecture DRM reelle non executes localement. Electron 43 arrive en fin de support le 5 janvier 2027 ; ce correctif est transitoire et ne constitue pas un support de securite a long terme.
+Important : le test Electron du workflow reste a executer sur GitHub, et le test final sur vos 2 ordinateurs reste necessaire. Les 67 tests locaux ont passe trois fois. Voir QUALITE_ET_LIMITES.md.
