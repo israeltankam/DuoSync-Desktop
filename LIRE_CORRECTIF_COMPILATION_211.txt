@@ -1,0 +1,24 @@
+DUOSYNC v2.1.1 - CORRECTIF DE DISTRIBUTION
+
+Motif: GitHub n'a pas attribue de runner macOS ARM64 lors des deux tentatives.
+Le workflow utilise des runners Windows x64 et macos-15-intel, y compris
+pour assembler le paquet Apple Silicon a partir du moteur ARM64 Castlabs.
+Les versions du moteur, les SHA-256, Monterey et les noms des trois fichiers
+restent inchanges. Le test natif Electron reste actif sous Windows et Intel;
+le paquet ARM64 est controle statiquement (Mach-O et Info.plist).
+
+1. Extraire a la RACINE du depot DuoSync-Desktop, remplacer le workflow.
+2. GitHub Desktop: Commit to main, Push origin.
+3. Lancer un NOUVEAU Run workflow (pas Re-run du numero 5).
+   https://github.com/israeltankam/DuoSync-Desktop/actions/workflows/desktop-release.yml
+4. Attendre les trois jobs et le job release verts.
+   https://github.com/israeltankam/DuoSync-Desktop/releases/tag/v2.1.1
+5. Si le site Cloudflare n'a pas encore ete mis a jour en 2.1.1, appliquer le
+   correctif salle persistante dans le dossier de deploiement, lancer
+   CONFIGURER_TELECHARGEMENTS.bat puis INSTALLER.bat (option 2).
+   Sinon, aucune nouvelle modification Cloudflare n'est necessaire.
+
+Verification locale: 67 tests du projet; YAML et syntaxe Bash; six archives
+synthetiques pour architecture/Monterey; publication simulee complete et
+refus d'un ensemble incomplet. Les builds GitHub et le lancement ARM64
+reel restent a verifier.

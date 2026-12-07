@@ -16,7 +16,9 @@ jobs:
             electron_version: 45.2.1
             electron_sha256: a17f87a95a62e8f336d6fa18e57b9bc83d513b02211e4e5771a45cfd7482740e
             name: DuoSync-Windows-x64.exe
-          - runner: macos-15
+          # Build the official ARM64 distribution on an Intel Mac to avoid
+          # the hosted Apple Silicon runner shortage. No runtime is emulated.
+          - runner: macos-15-intel
             arch: arm64
             platform: mac
             electron_platform: darwin
@@ -72,7 +74,17 @@ jobs:
         with:
           python-version: "3.12"
       - name: Smoke test Electron natif (interface et IPC)
+        if: matrix.arch != 'arm64'
         run: node tests/run-electron-smoke.cjs
+      - name: Verifier les preconditions du packaging croise ARM64
+        if: matrix.arch == 'arm64'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          node -e 'const p=require("./package.json"); if(Object.keys(p.dependencies||{}).length || Object.keys(p.optionalDependencies||{}).length) throw Error("Cross-build requires review of runtime dependencies"); console.log("No runtime npm dependencies; packaging the verified ARM64 Electron distribution.")'
+          echo 'Native ARM64 execution is not tested on this Intel runner. Windows and Intel jobs retain native Electron smoke tests.'
       - name: Installer le client de signature DRM (facultatif)
         run: python -m pip install castlabs-evs
       - name: Build Windows
@@ -82,28 +94,67 @@ jobs:
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
         run: npx electron-builder --win portable --x64 --publish never --config.electronDist=.electron-dist
-      - name: Build macOS
-        if: matrix.platform == 'mac'
+      - name: Build macOS Intel
+        if: matrix.platform == 'mac' && matrix.arch == 'x64'
         working-directory: desktop
         env:
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
-        run: npx electron-builder --mac zip --${{ matrix.arch }} --publish never --config.electronDist=.electron-dist
-      - name: Verifier la compatibilite Monterey du paquet macOS
+        run: npx electron-builder --mac zip --x64 --publish never --config.electronDist=.electron-dist
+      - name: Build macOS Apple Silicon depuis Intel
+        if: matrix.platform == 'mac' && matrix.arch == 'arm64'
+        working-directory: desktop
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+        run: npx electron-builder --mac zip --arm64 --publish never --config.electronDist=.electron-dist --config.npmRebuild=false
+      - name: Verifier architecture et compatibilite Monterey du paquet macOS
         if: matrix.platform == 'mac'
         working-directory: desktop
         shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          EXPECTED_PACKAGE: ${{ matrix.name }}
         run: |
           set -euo pipefail
           python - <<'PYCODE'
-          import pathlib, plistlib, zipfile
+          import os, pathlib, plistlib, struct, zipfile
           packages = list(pathlib.Path('dist').glob('DuoSync-macOS-*.zip'))
           assert len(packages) == 1, f'Expected one Mac ZIP, found {packages}'
+          assert packages[0].name == os.environ['EXPECTED_PACKAGE'], packages
+          expected_arch = os.environ['EXPECTED_ARCH']
+          expected_cpu = {'arm64': 0x0100000c, 'x64': 0x01000007}[expected_arch]
+          def verify_macho(z, name):
+              with z.open(name) as f:
+                  head = f.read(8)
+                  assert len(head) == 8, f'Truncated executable: {name}'
+                  magic, cpu = struct.unpack('<II', head)
+                  if magic == 0xfeedfacf:
+                      cpus = {cpu}
+                  elif head[:4] in (b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf', b'\xbe\xba\xfe\xca', b'\xbf\xba\xfe\xca'):
+                      endian = '>' if head[0] == 0xca else '<'
+                      stride = 32 if head[:4] in (b'\xca\xfe\xba\xbf', b'\xbf\xba\xfe\xca') else 20
+                      count = struct.unpack_from(endian + 'I', head, 4)[0]
+                      assert 0 < count <= 64, f'Invalid fat Mach-O: {name}'
+                      records = f.read(stride * count)
+                      assert len(records) == stride * count, f'Truncated fat Mach-O: {name}'
+                      cpus = {struct.unpack_from(endian + 'I', records, stride * i)[0] for i in range(count)}
+                  else:
+                      raise AssertionError(f'Not a recognized 64-bit Mach-O: {name}')
+              assert expected_cpu in cpus, f'Wrong Mach-O architecture: {name}, cpus={cpus}, expected={expected_arch}'
+              print(f'{name}: verified {expected_arch} Mach-O')
           def version_tuple(value):
               return tuple(int(x) for x in str(value).split('.'))
           with zipfile.ZipFile(packages[0]) as z:
               top = [n for n in z.namelist() if n.endswith('.app/Contents/Info.plist') and n.count('.app/') == 1]
               assert len(top) == 1, f'Cannot identify app Info.plist: {top}'
+              with z.open(top[0]) as f:
+                  main_info = plistlib.load(f)
+              contents = top[0].rsplit('/', 1)[0]
+              verify_macho(z, contents + '/MacOS/' + main_info['CFBundleExecutable'])
+              framework = [n for n in z.namelist() if n.startswith(contents + '/Frameworks/Electron Framework.framework/Versions/') and n.endswith('/Electron Framework') and len(n.split('/Versions/', 1)[1].split('/')) == 2 and n.split('/Versions/', 1)[1].split('/')[0] != 'Current']
+              assert len(framework) == 1, f'Cannot identify Electron Framework binary: {framework}'
+              verify_macho(z, framework[0])
               for name in z.namelist():
                   if not name.endswith('Info.plist') or not (name == top[0] or '/Frameworks/' in name):
                       continue
@@ -118,7 +169,7 @@ jobs:
                   for arch, value in info.get('LSMinimumSystemVersionByArchitecture', {}).items():
                       print(f'{name}: {arch} minimum {value}')
                       assert version_tuple(value) <= (12, 7, 6), f'Monterey incompatible: {name} requires {value}'
-          print('Mac ZIP metadata compatible with macOS 12.7.6; real launch still requires testing.')
+          print(f'Mac ZIP architecture {expected_arch} and Monterey metadata verified; real launch still requires testing.')
           PYCODE
       - uses: actions/upload-artifact@v4
         with:
@@ -144,9 +195,27 @@ jobs:
           set -euo pipefail
           TAG=v$(node -p "require('./desktop/package.json').version")
           cd release-files
-          sha256sum DuoSync-* > SHA256SUMS.txt
+          # Publish only a complete set from this successful run.
+          files=(DuoSync-Windows-x64.exe DuoSync-macOS-x64.zip DuoSync-macOS-arm64.zip)
+          for file in "${files[@]}"; do test -s "$file" || { echo "Missing release file: $file" >&2; exit 1; }; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" DuoSync-* SHA256SUMS.txt --clobber
+            gh release upload "$TAG" "${files[@]}" SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" DuoSync-* SHA256SUMS.txt --target "${GITHUB_SHA}" --title "DuoSync Desktop $TAG" --notes "Applications locales Windows et macOS. Versions gratuites non notarisees. Verifiez les sommes SHA-256."
+            gh release create "$TAG" "${files[@]}" SHA256SUMS.txt --target "${GITHUB_SHA}" --title "DuoSync Desktop $TAG" --notes "Applications locales Windows et macOS. Versions gratuites non notarisees. Verifiez les sommes SHA-256."
           fi
+          # Allow short API propagation delays, without uploading again.
+          complete=0
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$TAG" --json assets --jq '.assets[].name' > published-assets.txt; then
+              complete=1
+              for file in "${files[@]}" SHA256SUMS.txt; do
+                if ! grep -Fxq "$file" published-assets.txt; then complete=0; fi
+              done
+              if [ "$complete" = 1 ]; then break; fi
+            fi
+            sleep 3
+          done
+          test "$complete" = 1 || { echo 'GitHub did not confirm all release assets' >&2; exit 1; }
+          echo "All three packages published: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
