@@ -31,7 +31,7 @@ function videoOperation({action='sample',position,volume,token}){
   return {position:v.currentTime||0,duration:Number.isFinite(v.duration)?v.duration:0,paused:v.paused,seeking:v.seeking,readyState:v.readyState,ahead,events:state.events.splice(0)};
 }
 class DesktopSync {
-  constructor({context,origin,status=()=>{},socketFactory=url=>new WebSocket(url),now=()=>Date.now()}){Object.assign(this,{context,origin,status,socketFactory,now});this.mode='solo';this.token=randomUUID();this.speakers=new Set();this.duck={normal:75,level:25,enabled:true};this.offset=0;this.generation=0;this.messageQueue=Promise.resolve();this.lastPing=0;this.lastReport=0;this.lastVolume=null;}
+  constructor({context,origin,status=()=>{},onSource=()=>{},socketFactory=url=>new WebSocket(url),now=()=>Date.now()}){Object.assign(this,{context,origin,status,onSource,socketFactory,now});this.mode='solo';this.token=randomUUID();this.speakers=new Set();this.duck={normal:75,level:25,enabled:true};this.offset=0;this.generation=0;this.messageQueue=Promise.resolve();this.lastPing=0;this.lastReport=0;this.lastVolume=null;}
   async duo(page){await this.disconnect();this.mode='duo';this.roomPage=page;this.status('Ouvrez votre salle dans le navigateur DuoSync.');if(!this.timer)this.timer=setInterval(()=>this.tick().catch(e=>this.status('Lecteur : '+e.message)),220);}
   async solo(){this.mode='solo';clearInterval(this.timer);this.timer=null;await this.disconnect();if(this.roomPage&&!this.roomPage.isClosed())await this.roomPage.close().catch(()=>{});this.roomPage=null;this.status('Mode solo · aucune synchronisation ni attente.');}
   async disconnect(){this.generation++;this.cancel();const old=this.socket;this.socket=null;this.config=null;this.authed=false;this.source=null;this.playback=null;this.speakers.clear();if(old)try{old.close();}catch{};if(this.frame){try{await this.frame.evaluate(videoOperation,{action:'detach',volume:this.duck.normal/100,token:this.token});}catch{}this.frame=null;}this.lastVolume=null;}
@@ -63,7 +63,7 @@ class DesktopSync {
   async message(m){
     if(m.t==='welcome'||m.t==='state'){
       if(m.t==='welcome'){this.authed=true;this.offset=m.serverNow-this.now();this.status('Desktop connecté à la salle.');this.send({t:'ping',sent:this.now()});}
-      if(!sameSource(this.source,m.source)&&!(this.source==null&&m.source==null)){this.cancel();this.generation++;if(this.frame){await this.frame.evaluate(videoOperation,{action:'pause',token:this.token}).catch(()=>{});await this.frame.evaluate(videoOperation,{action:'detach',volume:this.duck.normal/100,token:this.token}).catch(()=>{});}this.frame=null;this.lastVolume=null;this.source=m.source;this.videoGeneration=null;if(this.source?.type==='external')await this.openSource();}
+      if(!sameSource(this.source,m.source)&&!(this.source==null&&m.source==null)){this.cancel();this.generation++;if(this.frame){await this.frame.evaluate(videoOperation,{action:'pause',token:this.token}).catch(()=>{});await this.frame.evaluate(videoOperation,{action:'detach',volume:this.duck.normal/100,token:this.token}).catch(()=>{});}this.frame=null;this.lastVolume=null;this.source=m.source;this.videoGeneration=null;if(this.source?.type==='external')await this.openSource();this.onSource(this.source);}
       this.source=m.source;this.playback=m.playback;
       if(this.source?.type==='external'&&m.playback?.pending&&this.pending?.nonce!==m.playback.nonce){this.pending={position:m.playback.position,nonce:m.playback.nonce};this.ack=null;}
       if(m.t==='welcome'&&this.source?.type==='external'&&m.playback?.playing)this.send({t:'intent',action:'pause'});
@@ -75,7 +75,7 @@ class DesktopSync {
     else if(m.t==='notice'||m.t==='error')this.status(m.message);
   }
   roster(peers){if(Array.isArray(peers))this.speakers=new Set(peers.filter(p=>p.speaking).map(p=>p.peerId));}
-  async openSource(){const u=publicUrl(this.source.url);if(u.origin===this.origin)throw Error('Une salle ne peut pas devenir un lecteur.');if(this.source.format==='embed'){this.targetPage=this.roomPage;return;}
+  async openSource(){const u=publicUrl(this.source.url);if(u.origin===this.origin)throw Error('Une salle ne peut pas devenir un lecteur.');if(this.source.format==='embed'){this.targetPage=this.roomPage;await this.roomPage.bringToFront().catch(()=>{});return;}
     // Reuse the dedicated tab; same profile and service login as solo mode.
     if(!this.videoPage||this.videoPage.isClosed())this.videoPage=await this.context.newPage();this.targetPage=this.videoPage;
     if(!samePage(this.videoPage.url(),u.href)){const p=this.videoPage;void p.goto(u.href,{waitUntil:'domcontentloaded',timeout:45000}).catch(()=>this.status('Page vidéo en chargement ou accès à confirmer.'));}

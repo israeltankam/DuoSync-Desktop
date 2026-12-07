@@ -1,8 +1,8 @@
 {
   "name": "duosync-desktop",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
-  "description": "DuoSync local browser controller for private solo and duo viewing",
+  "description": "DuoSync integrated solo and duo media browser",
   "author": "DuoSync",
   "main": "main.cjs",
   "scripts": {
@@ -10,20 +10,14 @@
     "build:win": "electron-builder --win portable --x64 --publish never",
     "build:mac": "electron-builder --mac zip --publish never"
   },
-  "dependencies": {
-    "playwright-core": "^1.57.0"
-  },
   "devDependencies": {
-    "electron": "^40.0.0",
+    "electron": "https://github.com/castlabs/electron-releases#v45.2.1+wvcus",
     "electron-builder": "^26.0.12"
   },
   "build": {
     "appId": "io.duosync.desktop",
     "productName": "DuoSync Desktop",
     "asar": true,
-    "asarUnpack": [
-      "node_modules/playwright-core/**"
-    ],
     "files": [
       "*.cjs",
       "launcher.html",
@@ -37,7 +31,8 @@
     },
     "win": {
       "target": "portable",
-      "artifactName": "DuoSync-Windows-${arch}.${ext}"
+      "artifactName": "DuoSync-Windows-${arch}.${ext}",
+      "signAndEditExecutable": false
     },
     "mac": {
       "target": "zip",
@@ -45,7 +40,15 @@
       "hardenedRuntime": false,
       "artifactName": "DuoSync-macOS-${arch}.${ext}",
       "category": "public.app-category.entertainment",
-      "notarize": false
-    }
+      "notarize": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "DuoSync utilise votre microphone pour les appels de votre salle priv\u00e9e."
+      },
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "electronVersion": "45.2.1",
+    "afterPack": "./sign-drm.cjs"
   }
 }

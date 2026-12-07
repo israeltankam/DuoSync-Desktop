@@ -42,7 +42,7 @@ export default {
     if (url.pathname.startsWith('/api/') && request.method !== 'GET' && origin && origin !== url.origin) {
       return json({ error: 'Origine non autorisée.' }, 403);
     }
-    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '2.0.0' });
+    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '2.1.0' });
     if (url.pathname === '/api/create' && request.method === 'POST') {
       const body = await parseBody(request);
       if (!env.CREATOR_PIN) return json({ error: 'CREATOR_PIN absent. Lancez INSTALLER.bat.' }, 503);

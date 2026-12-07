@@ -1,18 +1,24 @@
-// Real Chromium media test on an isolated local fixture, no real site navigation.
-// Install desktop dependencies and Chrome, then run node tests/browser-desktop-200.cjs.
-// Optional PLAYWRIGHT_MODULE and CHROMIUM_EXECUTABLE for local environments.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'../desktop/node_modules/playwright-core');const {DesktopSync,videoOperation}=require('../desktop/controller.cjs');
-const delay=ms=>new Promise(r=>setTimeout(r,ms));const video='data:video/webm;base64,'+fs.readFileSync(path.join(__dirname,'assets/demo.webm')).toString('base64');
-(async()=>{let browser;const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ds-desktop-'));try{
- const config={headless:true,args:['--autoplay-policy=no-user-gesture-required'],...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']}:{channel:'chrome'})};
- browser=await chromium.launchPersistentContext(dir,config);const page=await browser.newPage();await page.setContent('<iframe sandbox="allow-scripts" width="700" height="400" srcdoc="&lt;video controls muted preload=&quot;auto&quot; width=&quot;640&quot; height=&quot;360&quot;&gt;&lt;/video&gt;"></iframe>');await page.frameLocator('iframe').locator('video').waitFor();const frame=page.frames()[1];assert.ok(frame);await frame.evaluate(data=>{document.querySelector('video').src=data;},video);await frame.waitForFunction(()=>document.querySelector('video').readyState>=3,{},{timeout:10000});
- assert.equal(await page.evaluate(()=>document.querySelector('iframe').contentDocument),null);
- const c=new DesktopSync({context:browser,origin:'https://example.org'});c.source={type:'external',url:page.url()};c.targetPage=page;c.videoPage=page;c.mode='duo';const selected=await c.selectFrame();assert.equal(selected,frame);const token=c.token;
- let v=await frame.evaluate(videoOperation,{action:'prepare',position:1,token});await delay(200);v=await frame.evaluate(videoOperation,{action:'sample',token});assert.ok(Math.abs(v.position-1)<.25);assert.equal(v.paused,true);assert.ok(v.readyState>=2);
- assert.equal(await frame.evaluate(videoOperation,{action:'play',position:1,token}),true);await delay(450);v=await frame.evaluate(videoOperation,{action:'sample',token});assert.ok(!v.paused&&v.position>1.15);
- await frame.evaluate(videoOperation,{action:'pause',position:2,token});await delay(200);v=await frame.evaluate(videoOperation,{action:'sample',token});assert.equal(v.paused,true);assert.ok(Math.abs(v.position-2)<.25);
- await frame.evaluate(videoOperation,{action:'volume',volume:.2,token});assert.ok(Math.abs(await frame.locator('video').evaluate(v=>v.volume)-.2)<.01);
- await c.solo();assert.equal(c.socket,null);assert.equal(page.isClosed(),false);assert.ok(Math.abs(await frame.locator('video').evaluate(v=>v.volume)-.75)<.01);await frame.locator('video').evaluate(v=>v.play());await delay(250);assert.equal(await frame.locator('video').evaluate(v=>v.paused),false);
- console.log('PASS: opaque cross-origin iframe / real HTML5 play / pause / seek / volume / solo without socket.');
- }finally{if(browser)await browser.close().catch(()=>{});fs.rmSync(dir,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});
+// Real, non-DRM Electron smoke test. Run with desktop's Electron executable.
+const {app,BrowserWindow,WebContentsView}=require('electron');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {EmbeddedPage}=require('../desktop/embedded.cjs');const {videoOperation}=require('../desktop/controller.cjs');
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+const video='data:video/webm;base64,'+fs.readFileSync(path.join(__dirname,'assets/demo.webm')).toString('base64');
+let win,view;const watchdog=setTimeout(()=>{console.error('Timeout du test Electron');app.exit(1);},30000);
+app.whenReady().then(async()=>{try{
+ win=new BrowserWindow({width:900,height:650,show:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
+ view=new WebContentsView({webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});win.contentView.addChildView(view);view.setBounds({x:0,y:0,width:900,height:650});
+ const frameHtml='<video controls muted preload="auto" width="640" height="360"></video>';
+ const fixture=`<iframe sandbox="allow-scripts" width="740" height="440" srcdoc="${frameHtml.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;')}"></iframe>`;
+ await view.webContents.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(fixture));const page=new EmbeddedPage(view);let f;
+ for(let i=0;i<60&&!f;i++){f=page.frames().find(x=>x.raw!==view.webContents.mainFrame);if(!f)await delay(100);}assert.ok(f,'cadre vidéo absent');
+ await f.evaluate(src=>{document.querySelector('video').src=src;},video);
+ for(let i=0;i<100;i++){if(await f.evaluate(()=>document.querySelector('video').readyState)>=3)break;await delay(100);}
+ assert.equal(await page.evaluate(()=>document.querySelector('iframe').contentDocument===null),true);
+ const token='embedded-smoke';await f.evaluate(videoOperation,{action:'prepare',position:1,token});await delay(200);
+ let s=await f.evaluate(videoOperation,{action:'sample',token});assert.ok(s.readyState>=2&&s.paused&&Math.abs(s.position-1)<.25);
+ assert.equal(await f.evaluate(videoOperation,{action:'play',position:1,token}),true);await delay(500);s=await f.evaluate(videoOperation,{action:'sample',token});assert.ok(!s.paused&&s.position>1.1);
+ await f.evaluate(videoOperation,{action:'pause',position:2,token});await delay(200);s=await f.evaluate(videoOperation,{action:'sample',token});assert.ok(s.paused&&Math.abs(s.position-2)<.25);
+ await f.evaluate(videoOperation,{action:'volume',volume:.2,token});assert.ok(Math.abs(await f.evaluate(()=>document.querySelector('video').volume)-.2)<.01);
+ console.log('PASS: WebContentsView, iframe isolée, lecture/pause/position/volume.');clearTimeout(watchdog);app.exit(0);
+ }catch(e){console.error(e);clearTimeout(watchdog);app.exit(1);}});

@@ -246,6 +246,9 @@ function receiveChatMessage(entry){
   addChatEntry(entry,true);
 }
 $('chatToggle').addEventListener('click',()=>setChatOpen(!d.chatOpen));
+// The native video and room are side by side; keep chat accessible without a second player.
+let desktopCompact=false;
+window.addEventListener('duosync-desktop-layout',e=>{const compact=e.detail?.compact===true;if(compact&&!desktopCompact&&!d.chatOpen)setChatOpen(true);desktopCompact=compact;});
 $('chatClose').addEventListener('click',()=>setChatOpen(false));
 $('chatForm').addEventListener('submit',event=>{
   event.preventDefault();
@@ -283,7 +286,7 @@ function renderPeers(){
   if(d.peers.length===1){const e=document.createElement('div');e.className='person';e.innerHTML='<span class="avatar">♡</span><span style="color:#a4a8c2">En attente de votre moitié…</span>';root.append(e);}
   if($('desktopPeers'))$('desktopPeers').textContent=`Lecteurs Desktop connectés : ${d.peers.filter(p=>p.desktop).length}/2`;
   if($('desktopStatus'))$('desktopStatus').textContent=d.peers.some(p=>p.peerId===peerId&&p.desktop)?'✓ Votre application Desktop est connectée.':'Application Desktop non connectée (facultative pour YouTube).';
-  $('syncDetail').textContent=d.source?.format==='embed'?'Lecteur dans DuoSync · contrôle par les deux applications Desktop.':d.source?.type==='iframe'?'Lecteur intégré · synchronisation seulement si le protocole est reconnu sur les deux appareils.':d.source?.type==='external'?'L’épisode s’ouvre automatiquement dans un onglet des deux navigateurs si les deux applications Desktop sont connectés.':'Lecture automatique commune dès que les deux personnes sont prêtes.';
+  $('syncDetail').textContent=d.source?.format==='embed'?'Lecteur dans DuoSync · contrôle par les deux applications Desktop.':d.source?.type==='iframe'?'Lecteur intégré · synchronisation seulement si le protocole est reconnu sur les deux appareils.':d.source?.type==='external'?'L’épisode s’ouvre dans les fenêtres DuoSync Desktop lorsque les deux applications sont connectées.':'Lecture automatique commune dès que les deux personnes sont prêtes.';
 }
 function applyState(msg){
   const prevSource=d.source?`${d.source.type}:${d.source.url}:${d.source.format||''}`:'';
@@ -320,7 +323,7 @@ function identifySource(url,format='auto'){
   return {type:'external',url};
 }
 $('setSource').addEventListener('click',()=>{
-  try{const source=identifySource($('sourceUrl').value.trim(),$('sourceFormat').value);if($('sourceFormat').value==='auto'&&source.type==='iframe'&&source.format==='playerjs'&&d.peers.filter(p=>p.desktop).length===2){source.type='external';source.format='embed';}send({t:'source',source});}
+  try{const source=identifySource($('sourceUrl').value.trim(),$('sourceFormat').value);if($('sourceFormat').value==='auto'&&source.type==='iframe'&&source.format==='playerjs'&&d.peers.filter(p=>p.desktop).length===2){source.type='external';delete source.format;}send({t:'source',source});}
   catch(e){notice(e.message||'Collez une URL HTTPS valide.');}
 });
 $('sourceUrl').addEventListener('keydown',e=>{if(e.key==='Enter')$('setSource').click();});
@@ -580,7 +583,7 @@ function applyDucking(){
   send({t:'duck-settings',level:Math.round(d.duckLevel*100),normal:Math.round(d.normalVolume*100),enabled:d.duckEnabled});
 }
 $('copyDiagnostics').addEventListener('click',()=>{
-  const safe={version:'2.0.0',time:new Date().toISOString(),serverConnected:d.connected,roomCode:roomCode(d.roomId),rosterAgeMs:d.lastRosterAt?Date.now()-d.lastRosterAt:null,participants:d.peers.map(p=>({app:p.app,desktop:p.desktop,micReady:p.voiceReady})),sourceType:d.source?.type||null,playing:d.playback.playing,pending:d.playback.pending,mode:d.playerMode,videoReady:ready(),bufferedSeconds:Math.round(bufferedAhead()*10)/10,rtcState:d.rtc?.connectionState||'none',rtcAudio:d.rtcAudioStats||null,iceState:d.rtc?.iceConnectionState||'none',microphoneEnabled:d.micReady,serverAcknowledgesMicrophone:d.voiceAck,voiceStatus:$('voiceStatus').textContent,voicePhase:d.voicePhase,iceMode:d.iceLabel,voiceError:d.voiceError||null,remoteAudioPaused:$('remoteAudio').paused,audioContextState:d.audioContext?.state||null,micTrackState:d.micStream?.getAudioTracks()?.[0]?.readyState||null,micTrackMuted:d.micStream?.getAudioTracks()?.[0]?.muted??null,micLevel:d.micLevel??null,relayDropped:d.relayDropped||0,lastRelayPacketAgeMs:d.lastRelayReceived?Date.now()-d.lastRelayReceived:null,relayActive:d.relayActive,relaySent:d.relaySent,relayReceived:d.relayReceived,voiceSignal:{...d.voiceSignal},voiceLastEvent:d.voiceLastEvent,voiceEventHistory:d.voiceLog};
+  const safe={version:'2.1.0',time:new Date().toISOString(),serverConnected:d.connected,roomCode:roomCode(d.roomId),rosterAgeMs:d.lastRosterAt?Date.now()-d.lastRosterAt:null,participants:d.peers.map(p=>({app:p.app,desktop:p.desktop,micReady:p.voiceReady})),sourceType:d.source?.type||null,playing:d.playback.playing,pending:d.playback.pending,mode:d.playerMode,videoReady:ready(),bufferedSeconds:Math.round(bufferedAhead()*10)/10,rtcState:d.rtc?.connectionState||'none',rtcAudio:d.rtcAudioStats||null,iceState:d.rtc?.iceConnectionState||'none',microphoneEnabled:d.micReady,serverAcknowledgesMicrophone:d.voiceAck,voiceStatus:$('voiceStatus').textContent,voicePhase:d.voicePhase,iceMode:d.iceLabel,voiceError:d.voiceError||null,remoteAudioPaused:$('remoteAudio').paused,audioContextState:d.audioContext?.state||null,micTrackState:d.micStream?.getAudioTracks()?.[0]?.readyState||null,micTrackMuted:d.micStream?.getAudioTracks()?.[0]?.muted??null,micLevel:d.micLevel??null,relayDropped:d.relayDropped||0,lastRelayPacketAgeMs:d.lastRelayReceived?Date.now()-d.lastRelayReceived:null,relayActive:d.relayActive,relaySent:d.relaySent,relayReceived:d.relayReceived,voiceSignal:{...d.voiceSignal},voiceLastEvent:d.voiceLastEvent,voiceEventHistory:d.voiceLog};
   copy(JSON.stringify(safe,null,2),'Diagnostic sans identifiants copié.');
 });
 $('copyInvite').addEventListener('click',()=>copy(`${location.origin}/#${new URLSearchParams({room:d.roomId,key:d.secret})}`,'Invitation copiée.'));

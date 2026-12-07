@@ -29,13 +29,24 @@ jobs:
           node-version: 22
       - run: npm run check
       - run: npm install --prefix desktop --no-audit --no-fund
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer le client de signature DRM (facultatif)
+        run: python -m pip install castlabs-evs
       - name: Build Windows
         if: matrix.platform == 'win'
         working-directory: desktop
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
         run: npx electron-builder --win portable --x64 --publish never
       - name: Build macOS
         if: matrix.platform == 'mac'
         working-directory: desktop
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
         run: npx electron-builder --mac zip --${{ matrix.arch }} --publish never
       - uses: actions/upload-artifact@v4
         with:
