@@ -12,14 +12,20 @@ jobs:
           - runner: windows-latest
             arch: x64
             platform: win
+            electron_platform: win32
+            electron_sha256: a17f87a95a62e8f336d6fa18e57b9bc83d513b02211e4e5771a45cfd7482740e
             name: DuoSync-Windows-x64.exe
           - runner: macos-15
             arch: arm64
             platform: mac
+            electron_platform: darwin
+            electron_sha256: 93e1976a66d58004bf25e5b777c979cc3c03513868d5faf294bcd6f58e63bd24
             name: DuoSync-macOS-arm64.zip
           - runner: macos-15-intel
             arch: x64
             platform: mac
+            electron_platform: darwin
+            electron_sha256: 865396e65fc869c2d824a77e1c1bb4c2f5d3392566f00b5e5edeeec1b3f11bed
             name: DuoSync-macOS-x64.zip
     runs-on: ${{ matrix.runner }}
     steps:
@@ -29,6 +35,27 @@ jobs:
           node-version: 22
       - run: npm run check
       - run: npm install --prefix desktop --no-audit --no-fund
+      - name: Telecharger et verifier le moteur Castlabs officiel
+        working-directory: desktop
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ECS_PLATFORM: ${{ matrix.electron_platform }}
+          ECS_ARCH: ${{ matrix.arch }}
+          ECS_SHA256: ${{ matrix.electron_sha256 }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').build.electronVersion")
+          test "$VERSION" = "45.2.1"
+          TAG="v${VERSION}+wvcus"
+          ASSET="electron-${TAG}-${ECS_PLATFORM}-${ECS_ARCH}.zip"
+          # electron-builder v26 expects the ordinary Electron naming convention.
+          # Keep the archive contents unchanged; rename only the verified ZIP.
+          mkdir -p .electron-dist
+          DEST=".electron-dist/electron-v${VERSION}-${ECS_PLATFORM}-${ECS_ARCH}.zip"
+          gh release download "$TAG" --repo castlabs/electron-releases --pattern "$ASSET" --output "$DEST" --clobber
+          node -e 'const fs=require("node:fs"),c=require("node:crypto"); const actual=c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"); if(actual!==process.env.ECS_SHA256) throw Error("Castlabs SHA-256 mismatch: "+actual); console.log("Castlabs SHA-256 OK: "+actual)' "$DEST"
+          test -s "$DEST"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -40,14 +67,14 @@ jobs:
         env:
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
-        run: npx electron-builder --win portable --x64 --publish never
+        run: npx electron-builder --win portable --x64 --publish never --config.electronDist=.electron-dist
       - name: Build macOS
         if: matrix.platform == 'mac'
         working-directory: desktop
         env:
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
-        run: npx electron-builder --mac zip --${{ matrix.arch }} --publish never
+        run: npx electron-builder --mac zip --${{ matrix.arch }} --publish never --config.electronDist=.electron-dist
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
