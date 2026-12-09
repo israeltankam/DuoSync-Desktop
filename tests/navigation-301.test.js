@@ -9,7 +9,7 @@ function client(){
  const d={source:{type:'youtube',url:'https://www.youtube.com/watch?v=dQw4w9WgXcQ'},playback:{playing:false,selectionRevision:1},connected:true,peers:[]};let other=null;
  const ctx=vm.createContext({d,URL,$,webUI:true,webIdle:true,webSeen:true,document:{activeElement:null,createTextNode:s=>s,createElement:()=>({})},location:{origin:'https://duosync.example'},show(){},notice(){},send:m=>sent.push(m),webSetView:v=>views.push(v),webRefresh(){},loadSource:s=>{loads.push(s);return Promise.resolve();},voicePeerSummary:()=>({other}),renderPreparation(){},playLocal:()=>controls.push('play'),pauseLocal:()=>controls.push('pause'),seekLocal:p=>controls.push(p)});
  for(const [a,b] of [['function identifySource(',"$('setSource').addEventListener"],['function youtubeId(','async function loadScript'],['function webAddress(','function webSetView('],['function applyState(','function renderPreparation('],['function videoIntent(',"$('enablePlayback').addEventListener"]]) vm.runInContext(app.slice(app.indexOf(a),app.indexOf(b)),ctx);
- ctx.webBrowseLink=u=>browse.push(u.href);
+ ctx.webBrowseLink=u=>browse.push(u.href);ctx.requestWatch=async source=>sent.push({t:'watch-invite',source});
  return {ctx,d,sent,loads,views,browse,controls,setPartner:v=>other=v};
 }
 test('web navigation: normalises public site domains, rejects invalid/credentialed/unsafe addresses and never publishes provider homepages',async()=>{
@@ -22,7 +22,7 @@ test('web solo: no partner required; playback controls are local, incoming share
  c.ctx.videoIntent('play');c.ctx.videoIntent('seek',25);c.ctx.videoIntent('pause');assert.deepEqual(c.controls,['play',25,'pause']);assert.equal(c.sent.length,1);
  const otherSource={type:'youtube',url:'https://www.youtube.com/watch?v=abcdefghijk'};c.setPartner({peerId:'b'});c.ctx.applyState({source:otherSource,playback:{selectionRevision:2,playing:true}});assert.notEqual(c.d.source.url,otherSource.url);assert.equal(c.d.webRoomState.source.url,otherSource.url);assert.equal(c.loads.at(-1).url,'https://youtube.com/watch?v=dQw4w9WgXcQ');
  c.ctx.webLeaveSolo();assert.equal(c.d.webSolo,false);assert.equal(c.d.source.url,otherSource.url);assert.equal(c.sent.at(-1).active,true);assert.equal(c.loads.at(-1),null);
- await c.ctx.webOpenAddress('youtube.com/watch?v=dQw4w9WgXcQ');assert.equal(c.sent.at(-1).t,'source');assert.equal(c.sent.at(-1).source.type,'youtube');
+ await c.ctx.webOpenAddress('youtube.com/watch?v=dQw4w9WgXcQ');assert.equal(c.sent.at(-1).t,'watch-invite');assert.equal(c.sent.at(-1).source.type,'youtube');
 });
 test('web: solo and partner indicator are first-class controls, no new controls inside legacy desktop room',()=>{
  assert.match(html,/id="webSolo"[^>]*>▷ Regarder seul/);assert.match(html,/id="webPartner" role="status"/);assert.match(html,/class="web-only web-actions"/);assert.match(app,/d\.connected\?\(other\?'🟢 Partenaire connecté\(e\)'/);assert.match(app,/if\(webUI&&d\.webSolo\)\{d\.webRoomState=/);assert.match(app,/if\(\(d\.desktopSolo\|\|d\.webSolo\)&&/);

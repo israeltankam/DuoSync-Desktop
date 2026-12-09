@@ -43,7 +43,7 @@ export default {
     if (url.pathname.startsWith('/api/') && request.method !== 'GET' && origin && origin !== url.origin) {
       return json({ error: 'Origine non autorisée.' }, 403);
     }
-    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '3.0.1', webRevision:'2026-12-09-web3' });
+    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '3.0.2', webRevision:'2026-12-09-web4' });
     if (url.pathname === '/api/create' && request.method === 'POST') {
       const body = await parseBody(request);
       if (!env.CREATOR_PIN) return json({ error: 'CREATOR_PIN absent. Lancez INSTALLER.bat.' }, 503);
@@ -204,6 +204,19 @@ export class Room {
     this.broadcast({ t: 'command', action: 'pause', position: d.playback.position, reason, revision: d.playback.revision });
     this.broadcast({ t: 'state', source: d.source, playback: d.playback, serverNow: Date.now() });
   }
+  async commitSource(d,source,ws=null,requestId=null){
+      for(const watcher of this.sockets()){const attachment=watcher.deserializeAttachment();if(attachment.kind==='desktop')watcher.serializeAttachment({...attachment,nativeStatus:null});}
+      d.source = source;
+      d.playback = { position: 0, playing: false, pending: false, autostart: !(source.type === 'iframe' && source.format === 'manual'), startedAt: 0, revision: d.playback.revision + 1, selectionRevision: d.playback.revision + 1 };
+      await this.ctx.storage.put('room', d);
+      if(ws)this.send(ws,{t:'source-ack',requestId:requestId||null,accepted:true});
+      this.broadcast({ t: 'state', source, playback: d.playback, serverNow: Date.now() });
+      this.broadcast({ t: 'command', action: 'pause', position: 0, revision: d.playback.revision });
+      if(d.watchInvitation?.status==='accepted')this.broadcast({t:'watch-invitation',invitation:d.watchInvitation});
+      await this.prepareIfPossible();
+      if (d.playback.autostart && this.watcherSockets(d.source).size !== 2) this.broadcast({ t: 'notice', message: 'Vidéo partagée. Démarrage automatique dès que les deux lecteurs sont connectés.' });
+  }
+  currentInvitation(d){const i=d?.watchInvitation;return i&&i.expiresAt>Date.now()?i:null;}
   async webSocketMessage(ws, payload) {
     if (typeof payload !== 'string') return;
     // Audio-only SDP may exceed 12 KB on modern Chromium releases. Reject oversized packets visibly.
@@ -235,7 +248,7 @@ export class Room {
         }
       }
       ws.serializeAttachment({ authed: true, peerId: msg.peerId, kind: msg.kind, watchActive:msg.kind==='app'?msg.watchActive!==false:true, name: String(msg.name || 'Invité').slice(0, 30), voiceReady: false, report: null, readyFor: null, speaking: false, voiceRelay: false });
-      this.send(ws, { t: 'welcome', source: d.source, playback: d.playback, peers: this.members(), chat: msg.kind === 'app' ? await this.chatHistory() : [], serverNow: Date.now() });
+      this.send(ws, { t: 'welcome', source: d.source, playback: d.playback, peers: this.members(), chat: msg.kind === 'app' ? await this.chatHistory() : [], watchInvitation:this.currentInvitation(d), serverNow: Date.now() });
       this.roster();
       if(msg.kind==='desktop')this.desktopConfig(ws);
       await this.prepareIfPossible();
@@ -267,7 +280,7 @@ export class Room {
       }
       return;
     }
-    if (msg.t === 'ping') { this.send(ws, { t: 'pong', sent: msg.sent, serverNow: Date.now(), peers: this.members() }); if(a.kind==='app'){const current=await this.ctx.storage.get('room');if(current?.source?.type==='external')this.send(ws,{t:'desktop-status',readers:this.nativeReaders(current.source,current.playback.nonce)});} return; }
+    if (msg.t === 'ping') { const current=a.kind==='app'?await this.ctx.storage.get('room'):null;this.send(ws, { t: 'pong', sent: msg.sent, serverNow: Date.now(), peers: this.members(),...(a.kind==='app'?{watchInvitation:this.currentInvitation(current)}:{}) }); if(current?.source?.type==='external')this.send(ws,{t:'desktop-status',readers:this.nativeReaders(current.source,current.playback.nonce)});return; }
     if (msg.t === 'voice-ready' && a.kind === 'app') {
       const ready = msg.ready === true;
       ws.serializeAttachment({ ...a, voiceReady: ready, ...(ready ? {} : {voiceRelay:false,speaking:false}) });
@@ -344,6 +357,24 @@ export class Room {
     }
     let d = await this.ctx.storage.get('room');
     if (!d) return;
+    // An invitation is room-wide and independent of playback participation. Nothing
+    // changes in the shared player until the invited person accepts the exact id.
+    if(msg.t==='watch-invite'&&a.kind==='app'){
+      const source=cleanSource(msg.source),id=msg.id;
+      if(!source||!/^https:/.test(source.url)||typeof id!=='string'||!peerPattern.test(id)){this.send(ws,{t:'watch-invite-error',id,message:'Lien vidéo invalide.'});return;}
+      const recipient=this.members().find(p=>p.app&&p.peerId!==a.peerId);
+      if(!recipient){this.send(ws,{t:'watch-invite-error',id,message:'Votre partenaire n’est pas connecté.'});return;}
+      d.watchInvitation={id,from:a.peerId,to:recipient.peerId,source,status:'pending',expiresAt:Date.now()+120000};
+      await this.ctx.storage.put('room',d);this.broadcast({t:'watch-invitation',invitation:d.watchInvitation});return;
+    }
+    if(msg.t==='watch-answer'&&a.kind==='app'){
+      const i=this.currentInvitation(d);
+      if(!i||i.status!=='pending'||i.id!==msg.id||!(a.peerId===i.to||a.peerId===i.from&&msg.accept===false)||typeof msg.accept!=='boolean'){this.send(ws,{t:'watch-invite-error',id:msg.id,message:'Cette invitation n’est plus disponible.'});return;}
+      if(msg.accept&&!this.members().some(p=>p.app&&p.peerId===i.from)){this.send(ws,{t:'watch-invite-error',id:msg.id,message:'Votre partenaire n’est plus connecté.'});return;}
+      if(!msg.accept){d.watchInvitation={...i,status:'declined'};await this.ctx.storage.put('room',d);this.broadcast({t:'watch-invitation',invitation:d.watchInvitation});return;}
+      d.watchInvitation={...i,status:'accepted',expiresAt:Date.now()+120000};
+      await this.commitSource(d,i.source);return;
+    }
     // Solo is a playback preference, not a room disconnect. Chat and voice remain authorised.
     if (msg.t === 'watch-mode' && a.kind === 'app' && typeof msg.active === 'boolean') {
       const wasActive=a.watchActive!==false;
@@ -370,15 +401,8 @@ export class Room {
     if (msg.t === 'source' && ['app', 'desktop'].includes(a.kind)) {
       const source = cleanSource(msg.source);
       if (!source) { this.send(ws, { t: 'source-ack',requestId:msg.requestId||null,accepted:false,error:'Lien vidéo non compatible.' }); return; }
-      for(const watcher of this.sockets()){const attachment=watcher.deserializeAttachment();if(attachment.kind==='desktop')watcher.serializeAttachment({...attachment,nativeStatus:null});}
-      d.source = source;
-      d.playback = { position: 0, playing: false, pending: false, autostart: !(source.type === 'iframe' && source.format === 'manual'), startedAt: 0, revision: d.playback.revision + 1, selectionRevision: d.playback.revision + 1 };
-      await this.ctx.storage.put('room', d);
-      this.send(ws,{t:'source-ack',requestId:msg.requestId||null,accepted:true});
-      this.broadcast({ t: 'state', source, playback: d.playback, serverNow: Date.now() });
-      this.broadcast({ t: 'command', action: 'pause', position: 0, revision: d.playback.revision });
-      await this.prepareIfPossible();
-      if (d.playback.autostart && this.watcherSockets(d.source).size !== 2) this.broadcast({ t: 'notice', message: 'Vidéo partagée. Démarrage automatique dès que les deux lecteurs sont connectés.' });
+      d.watchInvitation=null;
+      await this.commitSource(d,source,ws,msg.requestId);
       return;
     }
     if (msg.t === 'intent' && ['play', 'pause', 'seek'].includes(msg.action)) {

@@ -16,3 +16,5 @@
 .web-ui3 .web-issue{background:#292929;color:#f0e2c7;margin:0;padding:12px 16px;font-size:13px;border-top:1px solid #444}.web-ui3:not([data-web-view=player]) #webIssue{display:none!important}.web-ui3 .video-card .external-video .btn.primary{background:#e8e8e8;color:#161616}.web-ui3 .video-card .external-video small,.web-ui3 .video-card .external-video p{color:#c8c8c8}.web-ui3 .web-settings #developerContent .microcopy{overflow-wrap:anywhere}.web-ui3 .web-settings #developerContent .option-row{margin-top:12px}
 
 .web-ui3 #webSolo{display:block;width:100%;margin:12px 0}.web-ui3 #webPartner{font-size:13px;white-space:nowrap}.web-ui3 .web-actions{flex-wrap:wrap}.web-ui3 #webProviderHint a{color:var(--accent);text-decoration:underline}
+
+.web-ui3 #webInvite:not(.hidden){display:flex!important;align-items:center;gap:8px;padding:10px 14px;margin:12px auto;border:1px solid var(--line,#dedfd9);border-radius:10px;max-width:980px;flex-wrap:wrap}.web-ui3 #webInviteText{flex:1;font-size:14px}.desktop-ui3 #webInvite{display:none!important}
