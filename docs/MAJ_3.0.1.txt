@@ -1,0 +1,36 @@
+DuoSync 3.0.1 — Solo, presence, navigation
+========================================
+Patch a extraire a la racine du depot DuoSync-Desktop (base 3.0.0),
+en acceptant le remplacement. Il inclut aussi les fichiers du correctif web2.
+Ne pas supprimer les configurations ou profils existants.
+
+1. TESTER.bat (97 tests attendus).
+2. Commit to main + Push origin, puis Run workflow (nouvelle execution).
+3. Verifier que la release v3.0.1 contient les trois fichiers habituels.
+4. INSTALLER.bat option 2, puis VERIFIER_DEPLOIEMENT.bat :
+   version 3.0.1, revision 2026-12-09-web3.
+5. Fermer puis remplacer les deux applications. Les liens latest/download
+   restent identiques. Ne pas supprimer les donnees utilisateur.
+
+En mode Solo, aucun partenaire ni deuxieme lecteur requis. La salle reste
+memorisee. En mode Duo, si le partenaire est absent, l'ouverture de la
+navigation propose la lecture solo. Une arrivee du partenaire ne transforme
+pas automatiquement une lecture solo en duo. Le mode strict exige toujours
+les deux lecteurs pour le visionnage commun.
+
+Desktop : saisir youtube.com / crunchyroll.com, ou cliquer sur la plateforme,
+puis rechercher l'episode dans le navigateur embarque. En Duo, le bouton
+Regarder ensemble apparait sur une URL de video reconnue (ou un lecteur tiers
+potentiel). Les pages d'accueil YouTube/Crunchyroll/Vimeo ne sont pas partagees.
+Les URL directes connues conservent le routage existant (YouTube integre en duo).
+
+Web : le lecteur solo accepte les sources integrables (YouTube, Vimeo,
+video directe, iframe compatible). Les sites complets ne peuvent pas toujours
+etre embarques dans une page web : un lien vers Desktop ou vers un nouvel
+onglet est affiche. Utiliser Desktop pour parcourir Crunchyroll dans le meme
+profil sans autre navigateur. Le mode Solo ne publie aucune commande video.
+
+97 tests Node locaux passes ; test Chromium bloque par politique de navigation
+(ERR_BLOCKED_BY_ADMINISTRATOR). Le test Electron natif du workflow est adapte
+mais non execute ici. Les tests ne certifient pas la lecture reelle Crunchyroll
+ou YouTube sur les appareils finaux. Le workflow Monterey est inchange.

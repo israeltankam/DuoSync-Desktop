@@ -1,18 +1,19 @@
 <!doctype html>
 <html lang="fr"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#101226"><meta name="description" content="DuoSync : regardez ensemble, même à distance.">
+<meta name="theme-color" content="#f7f5f0"><meta name="description" content="DuoSync : regardez ensemble, même à distance.">
 <title>DuoSync — Ensemble, à chaque image</title>
 <link rel="icon" href="/assets/logo-generated.png"><link rel="stylesheet" href="/style.css?v=3.0.0">
-</head><body>
+<link rel="stylesheet" href="/web-ui.css?v=3.0.1-web3">
+</head><body data-web-ui="3">
 <div class="shell">
   <header class="topbar">
     <a class="brand" href="/" aria-label="DuoSync, accueil"><img src="/assets/logo-generated.png" alt=""><span>Duo<span class="brand-gradient">Sync</span></span></a>
-    <div class="top-links"><a href="/desktop.html" target="_blank">Télécharger DuoSync Desktop ↓</a><a href="/audio-plein-ecran.html" target="_blank">Image & son ↗</a><a href="/guide.html" target="_blank">Guide ↗</a><span class="pill"><span class="dot violet"></span> Privé à deux</span></div>
+    <div class="web-only web-nav"><a href="/desktop.html" id="webDownload">Télécharger l’application</a><button type="button" class="web-icon hidden" id="webSettings" aria-label="Paramètres" title="Paramètres">⚙</button></div><div class="top-links"><a href="/desktop.html" target="_blank">Télécharger DuoSync Desktop ↓</a><a href="/audio-plein-ecran.html" target="_blank">Image & son ↗</a><a href="/guide.html" target="_blank">Guide ↗</a><span class="pill"><span class="dot violet"></span> Privé à deux</span></div>
   </header>
   <main>
     <section id="landing" class="landing">
-      <div class="hero-copy">
+      <div class="web-only web-welcome"><span class="web-heart" aria-hidden="true">♡</span><h1>Votre cinéma, à deux.</h1><p>Une seule connexion pour retrouver votre salon.</p></div><div class="hero-copy">
         <div class="eyebrow"><span class="dot teal"></span> Votre cinéma, à deux</div>
         <h1>La distance s'efface.<br><span class="gradient-text">L'épisode commence.</span></h1>
         <p>Regardez vos animes et vidéos ensemble, avec un lecteur synchronisé, des pauses communes et vos voix dans la même pièce.</p>
@@ -40,10 +41,12 @@
       </div>
     </section>
     <section id="room" class="room hidden">
+      <section class="web-only web-lounge" id="webLounge"><span class="web-heart" aria-hidden="true">♡</span><h1>Votre salon</h1><p id="webPresence" role="status">Connexion à votre salon…</p><button class="btn primary" id="webWatch" type="button">▶ Regarder ensemble</button><button class="btn outline" id="webSolo" type="button">▷ Regarder seul</button><button class="btn outline hidden" id="webResume" type="button">Rejoindre le visionnage</button></section>
+      <div class="web-only web-chooser hidden" id="webChooser"><h2>Qu’allons-nous regarder ?</h2><p>Choisissez une plateforme ou collez le lien d’une vidéo.</p><div class="web-platforms"><button type="button" data-web-provider="Crunchyroll">Crunchyroll</button><button type="button" data-web-provider="YouTube">YouTube</button><button type="button" data-web-provider="Vimeo">Vimeo</button><button type="button" data-web-provider="Autre">Autre</button></div><p id="webProviderHint" role="status"></p></div>
       <div class="room-head"><div><div class="eyebrow"><span class="dot teal"></span> VOTRE SALLE DUO</div><h1>Votre moment ensemble <span class="heart">♥</span></h1></div><div class="room-status"><span id="connDot" class="dot amber"></span><span id="connText">Connexion en cours…</span></div></div>
       <div class="room-grid">
         <div class="main-column">
-          <div class="video-card" id="videoCard">
+          <div class="video-card" id="videoCard"><div class="web-only web-actions" id="webActions"><span id="webPartner" role="status"></span><button id="webMode" class="btn outline hidden" type="button">Regarder seul</button><span id="webVoice" role="status">Micro coupé</span></div>
             <div class="video-header"><div class="video-source"><span class="source-icon">▶</span><div><strong id="sourceTitle">Choisissez votre premier épisode</strong><small id="sourceInfo">Aucune vidéo sélectionnée</small></div></div><span id="syncBadge" class="state-chip">⏸ En attente</span></div>
             <div class="video-layout" id="videoLayout">
             <div class="video-stage" id="videoStage">
@@ -64,7 +67,7 @@
               </aside>
               <button id="chatToggle" class="chat-toggle" type="button" aria-controls="chatPanel" aria-expanded="false" aria-label="Ouvrir le chat" title="Ouvrir le chat">💬 <span id="chatUnread" class="chat-unread hidden" aria-label="Messages non lus"></span></button>
             </div>
-            <button id="enablePlayback" class="btn primary hidden" style="margin:8px 18px">▶ Autoriser la lecture dans ce navigateur</button><div class="player-controls"><p id="qualityHelp" class="quality-help hidden">Qualité : utilisez ⚙ dans la vidéo (choix individuel). Utilisez les commandes DuoSync pour les pauses et la position.</p><div class="timeline"><span id="timeNow">00:00</span><input id="progress" type="range" min="0" max="100" value="0" step="0.1" aria-label="Position de lecture"><span id="timeTotal">00:00</span></div><div class="control-bottom"><div class="control-group"><button id="btnBack" class="icon-button" title="Reculer de 10 secondes">↶<small>10</small></button><button id="btnPlay" class="play-button" title="Lire ou mettre en pause">▶</button><button id="btnForward" class="icon-button" title="Avancer de 10 secondes">↷<small>10</small></button></div><div class="control-group volume-control"><span>♫</span><input type="range" id="volume" min="0" max="100" value="75" aria-label="Volume vidéo"><span id="volumeLabel">75%</span><select id="streamQuality" class="stream-quality hidden" aria-label="Qualité vidéo"></select><button id="btnFullscreen" class="fullscreen-btn" type="button" title="Basculer en plein écran (F)" aria-label="Plein écran" aria-pressed="false">⛶ Plein écran</button></div></div></div>
+            <p id="webIssue" class="web-only web-issue hidden" role="status"></p><button id="enablePlayback" class="btn primary hidden" style="margin:8px 18px">▶ Autoriser la lecture dans ce navigateur</button><div class="player-controls"><p id="qualityHelp" class="quality-help hidden">Qualité : utilisez ⚙ dans la vidéo (choix individuel). Utilisez les commandes DuoSync pour les pauses et la position.</p><div class="timeline"><span id="timeNow">00:00</span><input id="progress" type="range" min="0" max="100" value="0" step="0.1" aria-label="Position de lecture"><span id="timeTotal">00:00</span></div><div class="control-bottom"><div class="control-group"><button id="btnBack" class="icon-button" title="Reculer de 10 secondes">↶<small>10</small></button><button id="btnPlay" class="play-button" title="Lire ou mettre en pause">▶</button><button id="btnForward" class="icon-button" title="Avancer de 10 secondes">↷<small>10</small></button></div><div class="control-group volume-control"><span>♫</span><input type="range" id="volume" min="0" max="100" value="75" aria-label="Volume vidéo"><span id="volumeLabel">75%</span><select id="streamQuality" class="stream-quality hidden" aria-label="Qualité vidéo"></select><button id="btnFullscreen" class="fullscreen-btn" type="button" title="Basculer en plein écran (F)" aria-label="Plein écran" aria-pressed="false">⛶ Plein écran</button></div></div></div>
           </div>
           <div class="source-card card"><div class="section-title"><span class="mini-icon">⌁</span><div><h3>Choisir une vidéo</h3><p>Tu choisis une fois : l’épisode est envoyé et préparé automatiquement sur les deux appareils.</p></div></div><div class="url-bar"><input id="sourceUrl" placeholder="Lien Crunchyroll, YouTube, Vimeo ou autre vidéo HTTPS" type="url" spellcheck="false"><button id="setSource" class="btn primary">Partager et lancer sur les deux appareils ▶</button></div><div class="hint-row"><div class="desktop-video-settings"><h2>Vidéo et synchronisation</h2><p>Les deux lecteurs s’attendent automatiquement. La qualité se règle dans le lecteur vidéo lorsqu’elle est disponible.</p><p>Pour les sites atypiques, vous pouvez choisir un type de lecteur. La détection automatique est recommandée.</p></div><label for="sourceFormat">Type de source :</label> <select id="sourceFormat"><option value="auto">Détection automatique</option><option value="file">Fichier MP4 / WebM / Ogg</option><option value="hls">Flux HLS (.m3u8)</option><option value="dash">Flux DASH (.mpd)</option><option value="iframe">Iframe (contrôle automatique si compatible)</option><option value="native">Lecteur natif (Desktop)</option><option value="assisted">Iframe Desktop (contrôle HTML5)</option><option value="manual">Iframe manuelle (non synchronisée)</option></select><p>YouTube, Vimeo, Streamable, Bunny Stream, Mux, Gumlet et liens d’intégration HTTPS autorisés. Pour Vidmoly : utilisez le lien embed fourni par le site ; contrôle par Desktop ou Player.js si disponible. Crunchyroll reste dans son lecteur officiel. <a href="/lecteurs.html" target="_blank" rel="noopener noreferrer">Guide des lecteurs ↗</a></p></div></div>
         </div>
@@ -75,10 +78,11 @@
           <div id="developerTools" class="desktop-developer"><h2>Avancé</h2><p>Les données techniques sont réservées au dépannage.</p><label class="developer-switch"><input type="checkbox" id="developerMode"> Activer le mode développeur</label><div id="developerContent"><details><summary>Connexion et lecteurs</summary><p>Les détails ci-dessous proviennent du diagnostic actuel.</p><button id="refreshDiagnostics" class="btn outline" type="button">Actualiser</button><pre id="developerJson"></pre></details><p>Le relais vocal de secours transite par Cloudflare sans chiffrement de bout en bout.</p></div></div><p class="side-footer">♧ Une salle privée, sans vidéo ni voix stockée sur nos serveurs.</p>
         </aside>
       </div>
+    <dialog id="webSettingsPanel" class="web-only web-settings" aria-labelledby="webSettingsTitle"><div class="web-settings-head"><h2 id="webSettingsTitle">Paramètres</h2><button type="button" id="webSettingsClose" class="web-icon" aria-label="Fermer les paramètres">✕</button></div><nav class="web-tabs" aria-label="Rubriques des paramètres"><button data-web-tab="general" type="button">Général</button><button data-web-tab="room" type="button">Notre salle</button><button data-web-tab="audio" type="button">Audio</button><button data-web-tab="video" type="button">Vidéo</button><button data-web-tab="advanced" type="button">Avancé</button></nav><section id="webGeneral"><label for="webTheme">Apparence</label><select id="webTheme"><option value="system">Système</option><option value="light">Clair</option><option value="dark">Sombre</option></select><p><a href="/desktop.html">Télécharger l’application</a> · <a href="/guide.html">Guide</a></p></section><section id="webRoomSettings" class="hidden"><p>Votre salle est mémorisée sur ce navigateur.</p><button type="button" id="webLogout" class="btn outline">Se déconnecter</button></section><section id="webVideoSettings" class="hidden"><p>Les deux lecteurs compatibles s’attendent automatiquement. La qualité se règle dans le lecteur ou avec le sélecteur disponible.</p><p>Pour les sites qui n’autorisent pas la lecture intégrée, utilisez DuoSync Desktop.</p></section></dialog>
     </section>
   </main>
   <footer class="footer">DuoSync <span>•</span> Ensemble, à chaque image. <a href="/guide.html">Guide</a> · <a href="/confidentialite.html">Confidentialité</a></footer>
 </div>
 <div id="toast" role="status" class="toast hidden"></div>
-<script src="/app.js?v=3.0.0-ui3" type="module"></script>
+<script src="/app.js?v=3.0.1-web3" type="module"></script>
 </body></html>

@@ -26,3 +26,8 @@ test('v3 web: developer diagnostics and source selector kept, normal desktop vie
  assert.ok(app.includes('playerVars:{controls:1'));assert.ok(app.includes('onPlaybackQualityChange'));assert.ok(app.includes('requestId:id'));assert.ok(app.includes('d.uiShare.ack&&d.playback.selectionRevision!==oldSelection'));assert.ok(app.includes('sourceType:source.type'));
  assert.ok(app.includes('new MediaRecorder(dest.stream)'));assert.ok(app.includes('URL.createObjectURL(new Blob(chunks'));assert.ok(html.includes('id="other">Autre'));
 });
+
+test('v3.0.1 native UI: solo button available when partner absent, presence stays distinct from playback',async()=>{
+ const s=shell();await Promise.resolve();s.emit({active:'home',phase:'connected',remembered:true,partner:false,mode:'solo',selectedMode:'duo'});assert.equal(s.hidden('watchAlone'),false);assert.equal(s.hidden('partnerStatus'),true);await s.ids.get('watchAlone').click({preventDefault(){}});assert.equal(s.actions.at(-1).action,'watch-solo');
+ s.emit({active:'video',selectedMode:'solo',browsing:true,partner:false,url:'https://youtube.com/'});assert.equal(s.hidden('partnerStatus'),false);assert.match(s.ids.get('partnerStatus').textContent,/🔴/);s.emit({partner:true,playbackLabel:'Préparation'});assert.match(s.ids.get('partnerStatus').textContent,/🟢/);assert.equal(s.ids.get('solo').attrs['aria-pressed'],'true');s.emit({partner:true,phase:'offline'});assert.match(s.ids.get('partnerStatus').textContent,/indisponible/);
+});

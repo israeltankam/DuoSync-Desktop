@@ -1,0 +1,21 @@
+DuoSync 3.0.0 — révision web 2026-12-09-web2
+
+Correctif réservé à Cloudflare, à appliquer APRÈS le correctif cumulatif 3.0.0.
+Extraire à la racine du dépôt DuoSync-Desktop et accepter les remplacements.
+Lancer TESTER.bat (92 tests), puis INSTALLER.bat, option 2.
+Lancer VERIFIER_DEPLOIEMENT.bat : version 3.0.0, révision 2026-12-09-web2.
+Dans le navigateur, actualiser la page (Ctrl+F5 sous Windows ; Cmd+Maj+R sous Mac).
+Conserver le commit/push pour synchroniser le dépôt, sans déclencher le workflow Release.
+Aucun changement des sources desktop ni du protocole serveur ; la version native reste 3.0.0.
+Aucun secret, fichier downloads.json, configuration Cloudflare ni donnée de salle remplacés.
+
+Nouveautés : salon web, adresse unique, menu de paramètres, chat sur demande,
+diagnostics avancés, thème système/clair/sombre, page de téléchargements harmonisée.
+Ancien épisode non chargé à l'ouverture, reprise volontaire, nouvelle sélection partagée
+reçue automatiquement. Les lecteurs intégrés et réglages audio existants sont conservés.
+Les sites incompatibles avec une intégration web (ex. Crunchyroll) nécessitent toujours
+l'application Desktop pour le contrôle natif ; la refonte ne supprime pas cette limite.
+
+Validation : 92 tests Node réussis. Analyse du HTML : IDs uniques, panneau de paramètres
+placé dans la salle. Essai Chromium bloqué par ERR_BLOCKED_BY_ADMINISTRATOR ;
+rendu visuel et lecture réelle à vérifier après déploiement. Aucun test réel Crunchyroll.
