@@ -1,18 +1,21 @@
-# DuoSync 2.1.1 — validation de la connexion persistante
+# Qualité et limites — 3.0.0
 
-Base : ZIP complet 2.1.0 embarqué et dernier correctif de workflow macOS Monterey. Le correctif invitation/deconnexion antérieur n'est pas nécessaire. Le code source a été inspecté et les défauts de conception du parcours (mode solo fermant la salle, adresse du serveur seule mémorisée) ont été corrigés.
+## Périmètre du correctif
 
-## Résultats effectivement obtenus
-- `npm run check` : 67 tests réussis, trois exécutions consécutives du code final. Les 59 tests précédents sont conservés (l'assertion ancienne qui exigeait la fermeture de salle en solo a été corrigée) et 8 nouveaux tests sont dans `tests/membership-211.test.js`.
-- Tests avec les objets Room du vrai Worker et des WebSockets simulés : création et invitation, deux identités distinctes, exclusion des lecteurs en solo, retour en duo et deux confirmations de préparation, chat et indicateurs de voix toujours actifs, aucune commande vidéo en solo, conservation de l'identité et absence de réassociation après redémarrage.
-- Intégration du véritable code `desktop/main.cjs` et du stockage sur disque avec deux environnements Electron simulés : création, copie, invitation reçue, passage solo/duo, redémarrage en solo, déconnexion explicite, redémarrage déconnecté et nouvelle invitation. La migration d'une ancienne salle sauvegardée et le refus d'une invitation invalide ont été exercés.
-- Hooks du véritable script web exécutés dans un environnement DOM/WebSocket simulé : conservation du stockage et de la connexion en solo, filtrage des messages vidéo, retour en duo, effacement à la demande.
-- Syntaxe du code, scripts du smoke test et YAML du workflow vérifiés. Les moteurs et empreintes de distribution du correctif Monterey sont conservés (Windows 45.2.1, Mac 43.8.13). Le script de compilation publie désormais v2.1.1, distinct de v2.1.0.
+Refonte du shell natif et de la présentation du client web embarqué. Pas de changement du moteur Castlabs/Electron, du contrôleur vidéo 2.1.3, des seuils de préparation, de la logique de synchronisation stricte, du traitement vocal WebRTC ou du relais PCM. Les ajouts côté serveur sont la version de santé et l'identifiant de sélection vidéo, qui permet de distinguer un nouveau partage de l'ancien épisode. Le nouveau shell reste dans le salon, en écoute sans participer à une lecture, jusqu'à la sélection volontaire ou au nouveau partage du partenaire. Le serveur exige toujours deux lecteurs prêts.
 
-## Ce qui n'a PAS été validé ici
-- Les tentatives de navigation Chromium dans cet environnement sont bloquées (`ERR_BLOCKED_BY_ADMINISTRATOR`). Pas d'exécution de la nouvelle application réelle sur Windows/macOS ou sur Monterey ici. Aucun test Crunchyroll authentifié ni appel audio réel entre vos appareils.
-- Le workflow ajoute `Smoke test Electron natif (interface et IPC)` sur chacune des trois plateformes de compilation. Il utilise le moteur Castlabs officiel déjà vérifié, teste le rendu et les interactions du véritable lanceur et preload, avec des réponses IPC de test, et deux vues Chromium isolées. Il doit réussir avant la compilation/publication. Ce test n'a pas encore été exécuté ici et ne remplace pas un essai à deux sur votre serveur. Les runners Mac ne sont pas Monterey ; le contrôle des métadonnées Monterey est maintenu.
-- La compatibilité DRM et la signature EVS restent dépendantes du fournisseur ; aucune modification de ces mécanismes ni de TURN. Les sessions vidéo de v2.1.0 devraient rester dans la même partition persistante `persist:duosync-media` (nom/application et chemin inchangés), sous réserve de la politique des services. Une éventuelle connexion supplémentaire imposée par Crunchyroll est hors contrôle de DuoSync.
-- Une connexion de salle persistante signifie que l'invitation est mémorisée sur l'appareil et réutilisée lors du redémarrage : l'application fermée n'est pas connectée au réseau. Une perte de réseau, une salle complète ou une invitation refusée ne doit pas provoquer une création automatique de nouvelle salle.
+Le code créateur demeure un secret serveur et n'est ni mémorisé dans le shell ni transmis au partenaire. Il n'est utilisé qu'à la création d'une salle. Le profil de visionnage persistant `persist:duosync-media` et la salle `persist:duosync-room` sont conservés. Ne pas supprimer les données utilisateur lors d'une mise à jour.
 
-Le serveur doit être déployé en 2.1.1 avant utilisation de cette version Desktop. Ne changez ni le nom du Worker, ni les migrations, ni les secrets. Le correctif n'écrase pas `wrangler.jsonc`, `public/downloads.json`, les fichiers de configuration locaux ou vos secrets. Après publication de la release, le script CONFIGURER_TELECHARGEMENTS.bat actualise le tag en conservant le dépôt configuré.
+## Validation
+
+- Suite Node : tests du serveur, de la synchronisation, de la voix, du chat, de la détection des lecteurs et du parcours de salle. Voir `npm run check` pour le résultat courant. Les nouveaux tests du salon utilisent le Worker réel et des vues Electron simulées.
+- Le smoke test GitHub utilise Electron réel pour les commandes UI avec IPC simulé et la détection d'une vidéo WebM réelle dans un cadre isolé. Il reste à exécuter sur Windows et Mac Intel lors de la compilation. Il ne teste pas Crunchyroll ni la qualité réelle de YouTube.
+- La vérification visuelle Chromium locale n'a pas pu être réalisée : l'environnement de test bloque la navigation, y compris vers des pages de test locales. Aucune affirmation de réussite d'un test Chromium n'est donc faite pour cette refonte.
+- Les tests des lecteurs natifs 2.1.3 sont conservés. Les défauts de compatibilité des lecteurs arbitraires ne sont pas résolus par une simple refonte de présentation. Un test réel est nécessaire sur chacun de vos ordinateurs.
+- La qualité YouTube reste celle proposée par le lecteur YouTube d'origine dans son intégration; elle ne peut pas être garantie sur toutes les vidéos. Le choix de qualité des flux adaptatifs reste celui du code existant.
+- L'enregistrement local de test micro et le choix de sortie doivent être validés en conditions réelles. Le choix du périphérique dépend des API disponibles dans le moteur et des permissions du système.
+- Le service TURN peut toujours nécessiter sa configuration séparée si les connexions directes échouent. Le relais vocal de secours n'est pas chiffré de bout en bout.
+
+## Vérification réelle recommandée
+
+Ouvrir les deux applications 3.0.0 sur la salle existante. Confirmer l'accueil sans ancien lien et sans code créateur. Tester YouTube (play/pause, déplacement de position, qualité, chat, voix et plein écran). Ensuite tester Crunchyroll, puis un autre lecteur. Vérifier le retour au salon, le passage en solo et la reconnexion. En cas d'échec, activer les détails techniques dans Paramètres > Avancé et copier le diagnostic des deux appareils. Aucun nouveau correctif ne doit être considéré comme validé sur Crunchyroll avant ce test.

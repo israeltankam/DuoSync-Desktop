@@ -30,7 +30,7 @@ function speechGate(enabled,speaking){return enabled&&!speaking?.55:1;}
 /* DuoSync client: no build step. Cloudflare serves this file verbatim. */
 const $ = id => document.getElementById(id);
 const show = (id, yes) => $(id).classList.toggle('hidden', !yes);
-const notice = (text, ms = 4500) => { $('toast').textContent = text; show('toast', true); clearTimeout(notice.timer); notice.timer = setTimeout(() => show('toast', false), ms); };
+const notice = (text, ms = 4500) => { if(document.body?.classList?.contains?.('desktop-ui3')&&document.body.dataset.duoView!=='advanced'){if(/^(?:Vidéo partagée|Reprise demandée)/.test(text))return;if(/(?:WebRTC|ICE|SDP|TURN|Lecteur Desktop|code \d+)/i.test(text))text='Un problème empêche la lecture ou l’appel. Vérifiez vos paramètres.';} $('toast').textContent = text; show('toast', true); clearTimeout(notice.timer); notice.timer = setTimeout(() => show('toast', false), ms); };
 const fmt = s => !Number.isFinite(s) ? '00:00' : `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 const urlState = () => { const p = new URLSearchParams(location.hash.slice(1)); return {roomId:p.get('room'),secret:p.get('key')}; };
@@ -168,6 +168,7 @@ function handleMessage(msg){
     case 'voice-ack':d.voiceAck=!!msg.ready;updateVoiceStatus();if(d.voiceAck&&d.micReady&&voicePeerSummary().other?.voiceRelay&&!d.relayActive)startRelay(false).catch(markVoiceFailure);else maybeCall();break;
     case 'voice-reset':if(msg.from!==peerId){d.voiceError='';stopRelay(false);closeRtc();d.voiceAttemptSince=Date.now();d.relayLastAttempt=msg.relay?0:Date.now();if(msg.relay&&d.micReady&&d.voiceAck)startRelay().catch(markVoiceFailure);else setTimeout(maybeCall,300);}break;
     case 'state':applyState(msg);break;
+    case 'source-ack': if(d.uiShare&&msg.requestId===d.uiShare.id){d.uiShare.ack=msg.accepted===true;if(!msg.accepted)d.uiShare.error=msg.error||'Vidéo non compatible.';}break;
     case 'prepare-progress':d.prepareProgress={ready:msg.ready,total:msg.total};renderPreparation();break;
     case 'desktop-status':d.nativeStatus=Array.isArray(msg.readers)?msg.readers:[];renderPreparation();break;
     case 'command':onCommand(msg).catch(e=>notice('Commande vidéo impossible : '+e.message));break;
@@ -297,6 +298,7 @@ function renderPeers(){
   $('syncDetail').textContent=d.source?.format==='embed'?'Lecteur dans DuoSync · contrôle par les deux applications Desktop.':d.source?.type==='iframe'?'Lecteur intégré · synchronisation seulement si le protocole est reconnu sur les deux appareils.':d.source?.type==='external'?'L’épisode s’ouvre dans les fenêtres DuoSync Desktop lorsque les deux applications sont connectées.':'Lecture automatique commune dès que les deux personnes sont prêtes.';
 }
 function applyState(msg){
+  const prevSelection=d.playback.selectionRevision;
   const prevSource=d.source?`${d.source.type}:${d.source.url}:${d.source.format||''}`:'';
   d.source=msg.source||null;d.playback=msg.playback||d.playback;
   if(msg.nativeStatus)d.nativeStatus=msg.nativeStatus;
@@ -304,7 +306,7 @@ function applyState(msg){
   if(d.playback.pending&&Number.isFinite(d.playback.readyCount))d.prepareProgress={ready:d.playback.readyCount,total:2};
   const current=d.source?`${d.source.type}:${d.source.url}:${d.source.format||''}`:'';
   if(prevSource!==current)d.nativeStatus=[];
-  if(!d.desktopSolo&&prevSource!==current)d.sourceLoadPromise=loadSource(d.source).catch(e=>notice('Lecture non prise en charge : '+e.message,9500));
+  if(!d.desktopSolo&&(prevSource!==current||(d.playback.selectionRevision!=null&&prevSelection!==d.playback.selectionRevision)))d.sourceLoadPromise=loadSource(d.source).catch(e=>notice('Lecture non prise en charge : '+e.message,9500));
   $('sourceTitle').textContent=d.source ? (d.source.title||new URL(d.source.url).hostname) : 'Choisissez votre premier épisode';
   $('sourceInfo').textContent=d.source ? ({external:d.source.format==='embed'?'Lecteur intégré assisté':'DuoSync Desktop',iframe:'Lecteur intégré (iframe)',direct:'Lecteur DuoSync',youtube:'YouTube intégré',vimeo:'Vimeo intégré'}[d.source.type]) : 'Aucune vidéo sélectionnée';
   if(d.source && $('sourceUrl').value!==d.source.url)$('sourceUrl').value=d.source.url;
@@ -318,11 +320,11 @@ function applyState(msg){
 }
 function renderPreparation(){
   if(d.desktopSolo)return;
-  if(d.playback.pending){const p=d.prepareProgress||{ready:0,total:2};$('syncBadge').textContent=`⌛ Préparation · ${p.ready}/${p.total} prêts`;$('waitingTitle').textContent=`Préparation · ${p.ready}/${p.total} lecteurs prêts`;}
+  if(d.playback.pending){const p=d.prepareProgress||{ready:0,total:2};$('syncBadge').textContent=`⌛ Préparation · ${p.ready}/${p.total} prêts`;$('waitingTitle').textContent=document.body?.classList?.contains?.('desktop-ui3')?'On attend que les deux vidéos soient prêtes…':`Préparation · ${p.ready}/${p.total} lecteurs prêts`;}
   const el=$('nativeStatus');if(!el)return;
   if(d.source?.type!=='external'){el.textContent='';return;}
-  const descriptions={searching:'Recherche du lecteur',loading:'Chargement du lecteur',metadata:'Attente des données vidéo',warmup:'Préchargement en cours',seeking:'Alignement de la position',ready:'Prêt',playing:'Lecture',paused:'Pause',blocked:'Lecture refusée : démarrez dans le lecteur',key:'Attente d’une licence DRM',error:'Erreur du lecteur',no_frame:'Aucune vidéo contrôlable détectée'};
-  const list=d.nativeStatus||[];el.textContent=list.length?list.map((r,i)=>`${r.peerId===peerId?'Vous':'Partenaire'} : ${r.legacy?'contrôleur ancien · état détaillé indisponible':(descriptions[r.phase]||'En attente')}${r.readyState==null?'':` (état ${r.readyState}/4, tampon ${Math.round((r.ahead||0)*10)/10}s)`}`).join(' · '):'En attente des diagnostics des lecteurs Desktop.';
+  const descriptions={searching:'Recherche du lecteur',loading:'Chargement du lecteur',metadata:'Attente des données vidéo',warmup:'Préchargement en cours',seeking:'Alignement de la position',ready:'Prêt',playing:'Lecture',paused:'Pause',blocked:'Lecture refusée : démarrez dans le lecteur',key:'Attente d’une licence DRM',error:'Erreur du lecteur',no_frame:'Vue vidéo non disponible',source_mismatch:'Adresse différente de la vidéo partagée : ouvrez et partagez le bon épisode',frame_error:'Inspection des cadres vidéo impossible',no_video:'Page ouverte, aucune vidéo détectée : cliquez sur Vidéo',video_hidden:'Vidéo non identifiable : affichez la vue Vidéo',embed_wait:'Cadre intégré en attente'};
+  const list=d.nativeStatus||[];el.textContent=list.length?list.map((r,i)=>`${r.peerId===peerId?'Vous':'Partenaire'} : ${r.legacy?'contrôleur ancien · état détaillé indisponible':(descriptions[r.phase]||'En attente')}${r.nativeVersion?` [Desktop ${r.nativeVersion}]`:''}${r.readyState==null?'':` (état ${r.readyState}/4, tampon ${Math.round((r.ahead||0)*10)/10}s)`}`).join(' · '):'En attente des diagnostics des lecteurs Desktop.';
   if(!d.playback.pending&&d.playback.stopReason==='préparation expirée')el.textContent+=' · Préparation expirée. Lancez une fois la vidéo dans le lecteur officiel si elle ne charge pas.';
 }
 function identifySource(url,format='auto'){
@@ -594,8 +596,9 @@ document.addEventListener?.('keydown',e=>{
   if(e.key.toLowerCase()==='f'&&!$('room').classList.contains('hidden')){e.preventDefault();void toggleFullscreen();}
 });
 $('volume').addEventListener('input',()=>{d.normalVolume=Number($('volume').value)/100;$('volumeLabel').textContent=Math.round(d.normalVolume*100)+'%';applyDucking();});
-$('duckOn').addEventListener('change',()=>{d.duckEnabled=$('duckOn').checked;applyDucking();});
-$('duckVolume').addEventListener('input',()=>{d.duckLevel=Number($('duckVolume').value)/100;$('duckValue').textContent=$('duckVolume').value+'%';applyDucking();});
+$('duckOn').addEventListener('change',()=>{d.duckEnabled=$('duckOn').checked;localStorage.setItem('duosync-duck-enabled',String(d.duckEnabled));applyDucking();});
+$('duckVolume').addEventListener('input',()=>{d.duckLevel=Number($('duckVolume').value)/100;$('duckValue').textContent=$('duckVolume').value+'%';localStorage.setItem('duosync-duck-volume',$('duckVolume').value);applyDucking();});
+try{const enabled=localStorage.getItem('duosync-duck-enabled'),level=localStorage.getItem('duosync-duck-volume');if(enabled!==null){d.duckEnabled=enabled==='true';$('duckOn').checked=d.duckEnabled;}if(level!==null&&Number.isFinite(Number(level))){const n=Math.max(5,Math.min(75,Number(level)));d.duckLevel=n/100;$('duckVolume').value=String(n);$('duckValue').textContent=n+'%';}}catch{}
 function voiceReceiveLevel(){const n=Number($('voiceVolume').value);return Number.isFinite(n)?Math.min(2,Math.max(0,n/100)):1;}
 function updateVoiceGain(){const gain=voiceGain($('micGain').value);try{localStorage.setItem('duosync-mic-gain',String(gain));}catch{}$('micGainValue').textContent='×'+gain.toFixed(1);if(d.micGainNode&&d.audioContext)d.micGainNode.gain.setTargetAtTime(gain,d.audioContext.currentTime,.05);}
 $('micGain').addEventListener('input',updateVoiceGain);
@@ -614,10 +617,11 @@ function applyDucking(){
   // For external players, the desktop applies ducking from server 'speaking' events.
   send({t:'duck-settings',level:Math.round(d.duckLevel*100),normal:Math.round(d.normalVolume*100),enabled:d.duckEnabled});
 }
-$('copyDiagnostics').addEventListener('click',()=>{
-  const safe={version:'2.1.1',webRevision:'2026-12-07-av1',nativeReaders:d.source?.type==='external'?(d.nativeStatus||[]).map(({peerId,...r})=>({...r,local:peerId===localStorage.getItem('duosync-peer-id')})):null,prepareProgress:d.prepareProgress||null,micGain:voiceGain($('micGain').value),micPeak:d.micPeak??null,time:new Date().toISOString(),serverConnected:d.connected,roomCode:roomCode(d.roomId),rosterAgeMs:d.lastRosterAt?Date.now()-d.lastRosterAt:null,participants:d.peers.map(p=>({app:p.app,desktop:p.desktop,micReady:p.voiceReady})),sourceType:d.source?.type||null,playing:d.playback.playing,pending:d.playback.pending,mode:d.playerMode,videoReady:d.source?.type==='external'?null:ready(),bufferedSeconds:d.source?.type==='external'?null:Math.round(bufferedAhead()*10)/10,rtcState:d.rtc?.connectionState||'none',rtcAudio:d.rtcAudioStats||null,iceState:d.rtc?.iceConnectionState||'none',microphoneEnabled:d.micReady,serverAcknowledgesMicrophone:d.voiceAck,voiceStatus:$('voiceStatus').textContent,voicePhase:d.voicePhase,iceMode:d.iceLabel,voiceError:d.voiceError||null,remoteAudioPaused:$('remoteAudio').paused,audioContextState:d.audioContext?.state||null,micTrackState:d.micStream?.getAudioTracks()?.[0]?.readyState||null,micTrackMuted:d.micStream?.getAudioTracks()?.[0]?.muted??null,micLevel:d.micLevel??null,relayDropped:d.relayDropped||0,lastRelayPacketAgeMs:d.lastRelayReceived?Date.now()-d.lastRelayReceived:null,relayActive:d.relayActive,relaySent:d.relaySent,relayReceived:d.relayReceived,voiceSignal:{...d.voiceSignal},voiceLastEvent:d.voiceLastEvent,voiceEventHistory:d.voiceLog};
-  copy(JSON.stringify(safe,null,2),'Diagnostic sans identifiants copié.');
-});
+function diagnosticSnapshot(){
+  const safe={version:'3.0.0',webRevision:'2026-12-09-ui3',desktopVersion:desktopQuery.get('desktopVersion')||null,nativeReaders:d.source?.type==='external'?(d.nativeStatus||[]).map(({peerId,...r})=>({...r,local:peerId===localStorage.getItem('duosync-peer-id')})):null,prepareProgress:d.prepareProgress||null,micGain:voiceGain($('micGain').value),micPeak:d.micPeak??null,time:new Date().toISOString(),serverConnected:d.connected,roomCode:roomCode(d.roomId),rosterAgeMs:d.lastRosterAt?Date.now()-d.lastRosterAt:null,participants:d.peers.map(p=>({app:p.app,desktop:p.desktop,micReady:p.voiceReady})),sourceType:d.source?.type||null,playing:d.playback.playing,pending:d.playback.pending,mode:d.playerMode,videoReady:d.source?.type==='external'?null:ready(),bufferedSeconds:d.source?.type==='external'?null:Math.round(bufferedAhead()*10)/10,rtcState:d.rtc?.connectionState||'none',rtcAudio:d.rtcAudioStats||null,iceState:d.rtc?.iceConnectionState||'none',microphoneEnabled:d.micReady,serverAcknowledgesMicrophone:d.voiceAck,voiceStatus:$('voiceStatus').textContent,voicePhase:d.voicePhase,iceMode:d.iceLabel,voiceError:d.voiceError||null,remoteAudioPaused:$('remoteAudio').paused,audioContextState:d.audioContext?.state||null,micTrackState:d.micStream?.getAudioTracks()?.[0]?.readyState||null,micTrackMuted:d.micStream?.getAudioTracks()?.[0]?.muted??null,micLevel:d.micLevel??null,relayDropped:d.relayDropped||0,lastRelayPacketAgeMs:d.lastRelayReceived?Date.now()-d.lastRelayReceived:null,relayActive:d.relayActive,relaySent:d.relaySent,relayReceived:d.relayReceived,voiceSignal:{...d.voiceSignal},voiceLastEvent:d.voiceLastEvent,voiceEventHistory:d.voiceLog};
+  return safe;
+}
+$('copyDiagnostics').addEventListener('click',()=>copy(JSON.stringify(diagnosticSnapshot(),null,2),'Diagnostic sans identifiants copié.'));
 $('copyInvite').addEventListener('click',()=>copy(`${location.origin}/#${new URLSearchParams({room:d.roomId,key:d.secret})}`,'Invitation copiée.'));
  
 async function copy(s,feedback){try{await navigator.clipboard.writeText(s);notice(feedback);}catch{notice('Copie refusée : vérifiez les permissions du navigateur.');}}
@@ -832,9 +836,11 @@ async function toggleMicrophone(){
   try{
     if(!d.connected)throw Error('Attendez la connexion à la salle.');
     // Browser gain control first; user gain then compression prevents clipping on normal speech.
-    d.micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1},video:false});
+    d.micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,...(localStorage.getItem('duosync-input-device')?{deviceId:{ideal:localStorage.getItem('duosync-input-device')}}:{})},video:false});
     d.audioContext=new AudioContext({latencyHint:'interactive'});
     const ctx=d.audioContext;
+    if(ctx.setSinkId&&localStorage.getItem('duosync-output-device'))await ctx.setSinkId(localStorage.getItem('duosync-output-device')).catch(()=>{});
+    if($('remoteAudio').setSinkId&&localStorage.getItem('duosync-output-device'))await $('remoteAudio').setSinkId(localStorage.getItem('duosync-output-device')).catch(()=>{});
     d.voiceInput=ctx.createMediaStreamSource(d.micStream);
     const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=95;
     const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=6200;
@@ -913,10 +919,34 @@ setInterval(()=>{
   }
 },750);
 window.addEventListener('beforeunload',()=>{d.ending=true;d.micStream?.getTracks().forEach(t=>t.stop());d.ws?.close();});
+// Local-only audio test. Never sends microphone samples to the room or server.
+async function refreshAudioDevices(){if(!navigator.mediaDevices?.enumerateDevices)return;try{const devices=await navigator.mediaDevices.enumerateDevices();for(const [id,kind,key] of [['micDevice','audioinput','duosync-input-device'],['speakerDevice','audiooutput','duosync-output-device']]){const select=$(id);if(!select)continue;const current=localStorage.getItem(key)||'';select.replaceChildren();const def=document.createElement('option');def.value='';def.textContent='Par défaut';select.append(def);for(const [i,device] of devices.filter(x=>x.kind===kind&&x.deviceId&&x.deviceId!=='default').entries()){const o=document.createElement('option');o.value=device.deviceId;o.textContent=device.label||((kind==='audioinput'?'Microphone ':'Haut-parleur ')+(i+1));select.append(o);}select.value=current;}}catch{}}
+let testingMic=false;
+async function localMicTest(){if(testingMic)return;testingMic=true;const button=$('testMic'),feedback=$('testMicStatus'),meter=$('testMeter');button.disabled=true;feedback.textContent='Parlez pendant trois secondes…';let stream,ctx,raf,recorder;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,...(localStorage.getItem('duosync-input-device')?{deviceId:{ideal:localStorage.getItem('duosync-input-device')}}:{})}});ctx=new AudioContext();await ctx.resume();const input=ctx.createMediaStreamSource(stream),gain=ctx.createGain(),analyser=ctx.createAnalyser(),dest=ctx.createMediaStreamDestination();gain.gain.value=voiceGain($('micGain').value);input.connect(gain);gain.connect(analyser);gain.connect(dest);analyser.fftSize=1024;const samples=new Float32Array(analyser.fftSize),chunks=[];let peak=0;const tick=()=>{analyser.getFloatTimeDomainData(samples);const level=Math.sqrt(samples.reduce((a,b)=>a+b*b,0)/samples.length);peak=Math.max(peak,level);meter.value=Math.min(100,Math.sqrt(level)*180);raf=requestAnimationFrame(tick);};tick();recorder=new MediaRecorder(dest.stream);recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=reject;});recorder.start();await new Promise(r=>setTimeout(r,3000));recorder.stop();await stopped;feedback.textContent=peak>.008?'Votre micro capte votre voix. Réécoutez votre test.':'Le son est faible. Vérifiez le microphone ou augmentez son volume.';const replay=$('testReplay');if(replay.dataset.objectUrl)URL.revokeObjectURL(replay.dataset.objectUrl);replay.dataset.objectUrl=URL.createObjectURL(new Blob(chunks,{type:recorder.mimeType}));replay.src=replay.dataset.objectUrl;replay.hidden=false;if(replay.setSinkId&&localStorage.getItem('duosync-output-device'))await replay.setSinkId(localStorage.getItem('duosync-output-device')).catch(()=>{});await refreshAudioDevices();}catch(e){feedback.textContent='Impossible de tester le micro. Vérifiez les autorisations du système.';}finally{cancelAnimationFrame(raf);stream?.getTracks().forEach(t=>t.stop());await ctx?.close().catch(()=>{});button.disabled=false;testingMic=false;}}
+if(desktopShell){$('testMic')?.addEventListener('click',localMicTest);$('micDevice')?.addEventListener('change',()=>{localStorage.setItem('duosync-input-device',$('micDevice').value);$('testMicStatus').textContent=d.micReady?'Coupez et réactivez le micro pour appliquer ce choix.':'Microphone sélectionné.';});$('speakerDevice')?.addEventListener('change',async()=>{const id=$('speakerDevice').value;localStorage.setItem('duosync-output-device',id);try{if(d.audioContext?.setSinkId)await d.audioContext.setSinkId(id);if($('remoteAudio').setSinkId)await $('remoteAudio').setSinkId(id);if($('testReplay').setSinkId)await $('testReplay').setSinkId(id);$('testMicStatus').textContent='Sortie audio sélectionnée.';}catch{$('testMicStatus').textContent='Utilisez les réglages audio de votre système.';}});$('developerMode')?.addEventListener('change',()=>{if($('developerMode').checked)$('developerJson').textContent=JSON.stringify(diagnosticSnapshot(),null,2);});$('refreshDiagnostics')?.addEventListener('click',()=>{$('developerJson').textContent=JSON.stringify(diagnosticSnapshot(),null,2);});}
 // The desktop main process calls these only in its trusted room view. No native IPC is exposed here.
 if(desktopShell){
   document.body?.classList.toggle('desktop-solo',d.desktopSolo);
-  window.__duosyncDesktopRoomStatus=()=>({phase:d.authRejected?'rejected':d.connected?'connected':validRoom(d)?'connecting':'landing',detail:$('connText').textContent});
+  window.__duosyncDesktopRoomStatus=()=>({phase:d.authRejected?'rejected':d.connected?'connected':validRoom(d)?'connecting':'landing',detail:$('connText').textContent,partner:!!voicePeerSummary().other,mic:d.micReady,voice:d.voiceConnected||d.relayActive?'connected':d.micReady?'waiting':'off',source:d.source,selection:d.playback.selectionRevision??null,joinable:!!(d.playback.autostart||d.playback.playing||d.playback.pending),stopReason:d.playback.stopReason||null,unread:d.chatUnread||0,playbackLabel:d.desktopSolo?'':d.playback.pending?'Préparation de la vidéo…':d.playback.playing?'Lecture ensemble':d.playback.stopReason==='préparation expirée'?'La vidéo n’a pas démarré':d.source?'En pause':'',});
+  window.__duosyncUIView=({view,chat,theme})=>{document.body.dataset.duoView=view;document.body.dataset.duoTheme=theme;document.body.classList.toggle('desktop-ui3',true);if((view==='player'||view==='chat')&&d.chatOpen!==!!chat)setChatOpen(!!chat);if(view==='audio')void refreshAudioDevices();else if($('testReplay'))$('testReplay').pause();if(view!=='advanced'&&$('developerMode'))$('developerMode').checked=false;return true;};
+  window.__duosyncUIAction=async(action,arg)=>{
+    try{
+      if(action==='mic'){await toggleMicrophone();if(d.voiceError&&!d.micReady)throw Error('Autorisez l’accès au microphone.');return {ok:true};}
+      if(action==='retry'){send({t:'intent',action:'play'});return {ok:true};}
+      if(action==='reload'){if(d.desktopSolo||!d.source)throw Error('Aucune vidéo.');await loadSource(d.source);send({t:'intent',action:'play'});return {ok:true};}
+      if(action==='share'){
+        if(!d.connected)throw Error('Connectez-vous au salon.');
+        const format=$('sourceFormat').value||'auto';const source=identifySource(arg,format);
+        if(format==='auto'&&source.type==='iframe'&&source.format==='playerjs'){source.type='external';delete source.format;}
+        const wasSolo=d.desktopSolo,oldSelection=d.playback.selectionRevision,id=randomId();
+        if(wasSolo){d.desktopSolo=false;document.body.classList.toggle('desktop-solo',false);const u=new URL(location.href);u.searchParams.set('desktopMode','duo');history.replaceState(null,'',u.href);send({t:'watch-mode',active:true});}
+        d.uiShare={id,ack:false,error:''};send({t:'source',source,requestId:id});
+        try{for(let i=0;i<60;i++){if(d.uiShare.error)throw Error(d.uiShare.error);if(d.uiShare.ack&&d.playback.selectionRevision!==oldSelection&&d.source?.type===source.type&&d.source?.url===new URL(source.url).href){$('sourceFormat').value='auto';return {ok:true,sourceType:source.type,format:source.format||null};}await new Promise(r=>setTimeout(r,100));}throw Error('Le partage n’a pas été confirmé. Réessayez.');}
+        catch(e){if(wasSolo){d.desktopSolo=true;document.body.classList.toggle('desktop-solo',true);const u=new URL(location.href);u.searchParams.set('desktopMode','solo');history.replaceState(null,'',u.href);send({t:'watch-mode',active:false});await loadSource(null);}throw e;}finally{d.uiShare=null;}
+      }
+      throw Error('Commande inconnue.');
+    }catch(e){return {ok:false,error:String(e.message||e)};}
+  };
   window.__duosyncDesktopSetMode=async(mode)=>{
     const solo=mode==='solo';
     const u=new URL(location.href);u.searchParams.set('desktopMode',solo?'solo':'duo');history.replaceState(null,'',u.href);

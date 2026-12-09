@@ -43,7 +43,7 @@ export default {
     if (url.pathname.startsWith('/api/') && request.method !== 'GET' && origin && origin !== url.origin) {
       return json({ error: 'Origine non autorisée.' }, 403);
     }
-    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '2.1.1', webRevision:'2026-12-07-av1' });
+    if (url.pathname === '/api/health') return json({ ok: true, service: 'DuoSync', version: '3.0.0', webRevision:'2026-12-09-ui3' });
     if (url.pathname === '/api/create' && request.method === 'POST') {
       const body = await parseBody(request);
       if (!env.CREATOR_PIN) return json({ error: 'CREATOR_PIN absent. Lancez INSTALLER.bat.' }, 503);
@@ -170,7 +170,7 @@ export class Room {
     return [...this.watcherSockets(source)].map(([peerId,ws])=>{
       const a=ws.deserializeAttachment(),r=a.nativeStatus;
       if(!r||Date.now()-r.at>5500)return {peerId,legacy:true,phase:a.readyFor===nonce&&nonce?'ready':'searching'};
-      return {peerId,legacy:false,phase:r.phase,readyState:r.readyState,ahead:r.ahead,at:r.at};
+      return {peerId,legacy:false,phase:r.phase,readyState:r.readyState,ahead:r.ahead,at:r.at,nativeVersion:r.nativeVersion||null};
     });
   }
   publishNativeStatus(d){if(d?.source?.type==='external')this.broadcast({t:'desktop-status',readers:this.nativeReaders(d.source,d.playback.nonce)});}
@@ -358,11 +358,12 @@ export class Room {
     if(msg.t==='native-status'&&a.kind==='desktop'&&d.source?.type==='external'){
       if(this.watcherSockets(d.source).get(a.peerId)!==ws)return;
       if(d.playback.pending&&msg.nonce!==d.playback.nonce)return;
-      const phases=['searching','loading','metadata','warmup','seeking','ready','playing','paused','blocked','key','error','no_frame'];
+      const phases=['searching','loading','metadata','warmup','seeking','ready','playing','paused','blocked','key','error','no_frame','source_mismatch','frame_error','no_video','video_hidden','embed_wait'];
       if(!phases.includes(msg.phase))return;
       const state=Number.isInteger(msg.readyState)&&msg.readyState>=0&&msg.readyState<=4?msg.readyState:null;
       const ahead=Math.max(0,Math.min(120,Number(msg.ahead)||0));
-      ws.serializeAttachment({...a,nativeStatus:{phase:msg.phase,readyState:state,ahead,at:Date.now()}});
+      const nativeVersion=typeof msg.nativeVersion==='string'&&/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(msg.nativeVersion)?msg.nativeVersion:null;
+      ws.serializeAttachment({...a,nativeStatus:{phase:msg.phase,readyState:state,ahead,at:Date.now(),nativeVersion}});
       this.publishNativeStatus(d);return;
     }
     if(['source','intent','ready','report'].includes(msg.t)&&(a.watchActive===false||this.sockets().some(other=>{const b=other.deserializeAttachment();return b.kind==='app'&&b.peerId===a.peerId&&b.watchActive===false;})))return;
@@ -371,7 +372,7 @@ export class Room {
       if (!source) { this.send(ws, { t: 'source-ack',requestId:msg.requestId||null,accepted:false,error:'Lien vidéo non compatible.' }); return; }
       for(const watcher of this.sockets()){const attachment=watcher.deserializeAttachment();if(attachment.kind==='desktop')watcher.serializeAttachment({...attachment,nativeStatus:null});}
       d.source = source;
-      d.playback = { position: 0, playing: false, pending: false, autostart: !(source.type === 'iframe' && source.format === 'manual'), startedAt: 0, revision: d.playback.revision + 1 };
+      d.playback = { position: 0, playing: false, pending: false, autostart: !(source.type === 'iframe' && source.format === 'manual'), startedAt: 0, revision: d.playback.revision + 1, selectionRevision: d.playback.revision + 1 };
       await this.ctx.storage.put('room', d);
       this.send(ws,{t:'source-ack',requestId:msg.requestId||null,accepted:true});
       this.broadcast({ t: 'state', source, playback: d.playback, serverNow: Date.now() });

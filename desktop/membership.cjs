@@ -10,7 +10,7 @@ function invitation(value){
 function roomAddress(origin,link,mode='duo',restore=false){
   const u=new URL(link?invitation(link):publicUrl(origin).origin+'/');
   if(u.origin!==origin)throw Error('Adresse de salle différente du serveur.');
-  u.searchParams.set('desktop','1');u.searchParams.set('desktopVersion','2.1.1');u.searchParams.set('desktopMode',mode==='solo'?'solo':'duo');
+  u.searchParams.set('desktop','1');u.searchParams.set('desktopVersion',require('./package.json').version);u.searchParams.set('desktopMode',mode==='solo'?'solo':'duo');
   if(restore&&!link)u.searchParams.set('restore','1');
   return u.href;
 }
