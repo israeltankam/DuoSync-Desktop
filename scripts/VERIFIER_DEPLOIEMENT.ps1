@@ -8,8 +8,8 @@ try {
     $r = Invoke-RestMethod -Uri $endpoint -Method Get -TimeoutSec 20
     Write-Host "Version publiee: $($r.version)"
     Write-Host "Revision web: $($r.webRevision)"
-    if ($r.version -eq '3.0.2' -and $r.webRevision -eq '2026-12-09-web4') {
-        Write-Host 'OK - La version Cloudflare 3.0.2 repond.' -ForegroundColor Green
+    if ($r.version -eq '3.0.3' -and $r.webRevision -eq '2026-12-11-web5') {
+        Write-Host 'OK - La version Cloudflare 3.0.3 repond.' -ForegroundColor Green
     } else {
         Write-Host 'ATTENTION - Ancienne version. Relancez INSTALLER.bat, option 2.' -ForegroundColor Yellow
     }

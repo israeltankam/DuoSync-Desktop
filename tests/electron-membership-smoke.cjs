@@ -28,6 +28,21 @@ app.whenReady().then(async()=>{try{
  room=new WebContentsView({webPreferences:{partition:'persist:duosync-room-smoke',sandbox:true,contextIsolation:true,nodeIntegration:false}});video=new WebContentsView({webPreferences:{partition:'persist:duosync-media-smoke',sandbox:true,contextIsolation:true,nodeIntegration:false}});win.contentView.addChildView(room);win.contentView.addChildView(video);assert.notEqual(room.webContents.session,video.webContents.session);
  const bounds=layout({width:1440,height:940,active:'video',mode:'duo'});room.setBounds(bounds.room);video.setBounds(bounds.video);assert.equal(video.getBounds().width+room.getBounds().width,1440);
  await video.webContents.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent('<h1>DuoSync test</h1>'));assert.equal(await video.webContents.executeJavaScript("document.querySelector('h1').textContent"),'DuoSync test');
+ // Exercise the real Electron navigation path, not the mock IPC response. The
+ // session intercepts HTTPS locally: no public provider or credentials needed.
+ const {installNavigationPolicy}=require('../desktop/navigation.cjs');
+ installNavigationPolicy(video.webContents,{kind:'video'});
+ const proto=video.webContents.session.protocol;
+ await proto.handle('https',req=>{const u=new URL(req.url);if(u.pathname==='/redirect')return new Response('',{status:302,headers:{location:'https://second.example/episode'}});return new Response('<html><body><h1>'+u.hostname+'</h1><script>window.onbeforeunload=e=>{e.preventDefault();e.returnValue=true;}</script></body></html>',{headers:{'content-type':'text/html'}});});
+ const nativePage=new EmbeddedPage(video);
+ await nativePage.goto('https://first.example/redirect');
+ assert.equal(video.webContents.getURL(),'https://second.example/episode');
+ await video.webContents.executeJavaScript('document.body.click()',true);
+ await nativePage.goto('https://third.example/episode');
+ assert.equal(await video.webContents.executeJavaScript('document.querySelector("h1").textContent'),'third.example');
+ await video.webContents.executeJavaScript('window.onbeforeunload=null');
+ await proto.unhandle('https');
+ console.log('PASS Electron real: cross-origin HTTPS redirect and explicit navigation after beforeunload.');
  // Native regression: a real long video inside a sandboxed subframe, including a zero-layout rectangle.
  const media='data:video/webm;base64,'+fs.readFileSync(path.join(__dirname,'fixtures','episode-125s.webm')).toString('base64');
  const child=`<video id="testvideo" width="320" height="180" preload="auto" src="${media}"></video>`;

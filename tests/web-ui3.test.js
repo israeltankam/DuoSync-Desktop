@@ -10,7 +10,7 @@ test('web3: single IDs, browser-only components, downloads page and separate ver
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
  assert.equal(new Set(ids).size,ids.length);
  for(const id of ['sourceUrl','setSource','copyInvite','micButton','chatToggle','webLounge','webChooser','webSettingsPanel','webLogout','developerMode','developerJson','copyDiagnostics','testMic','streamQuality'])assert.equal(ids.filter(i=>i===id).length,1,id);
- assert.match(html,/data-web-provider="Autre"/);assert.match(html,/web-ui\.css\?v=3\.0\.2-web4/);
+ assert.match(html,/data-web-provider="Autre"/);assert.match(html,/web-ui\.css\?v=3\.0\.3-web5/);
  assert.match(desktop,/class="web-download"/);assert.match(css,/\.web-only\{display:none!important\}/);
  assert.match(app,/const webUI=!desktopShell&&document\.body\?\.dataset\?\.webUi==='3'/);
  assert.match(app,/if\(webUI\)initWebUI\(\)/);assert.match(css,/\.web-settings \.desktop-developer:has\(#developerMode:checked\) #developerContent\{display:block\}/);
